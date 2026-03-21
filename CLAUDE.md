@@ -4,11 +4,11 @@ A Duolingo-style gamified app for system design interview prep. Users do daily 8
 
 ## Tech Stack
 
-- **Frontend**: Next.js 14+ (App Router), TypeScript, Tailwind CSS, framer-motion
+- **Frontend**: Next.js 15 (App Router), TypeScript, Tailwind CSS, framer-motion
 - **Backend**: Next.js API routes (no separate backend for MVP)
 - **Database**: Supabase (PostgreSQL + Auth)
-- **Auth**: Supabase Auth (Google, Apple, GitHub OAuth)
-- **Deployment**: Vercel
+- **Auth**: Supabase Auth (Google, Apple, GitHub OAuth), middleware via `proxy.ts` (Next.js 16 convention)
+- **Deployment**: Vercel (with daily cron for mastery decay)
 
 ## Key Commands
 
@@ -64,9 +64,21 @@ docs/                 # Product specs and detailed documentation
 - Content generation prompts: @docs/prompt-templates.md
 - Question JSON format: see any file in data/ for examples
 
+## Environment Variables
+
+```
+NEXT_PUBLIC_SUPABASE_URL          # Supabase project URL
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY  # Supabase publishable key (NOT anon key)
+SUPABASE_SECRET_KEY               # Supabase service role key (server-side only)
+CRON_SECRET                       # Vercel cron authorization token (production only)
+```
+
+**Important:** This project uses the newer `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` naming — do NOT use `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
+
 ## Gotchas
 
 - Supabase Auth requires redirect URLs configured in dashboard — add localhost:3000 for dev
 - `questions.content` JSONB has different shapes per question_type — always check type before parsing
 - Ordering questions use 0-indexed `correctPos` — frontend must shuffle items before displaying
 - Matching questions: right column must be shuffled, left column stays in order
+- Auth middleware uses `proxy.ts` at project root (Next.js 16 convention), not `middleware.ts`

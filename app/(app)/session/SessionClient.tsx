@@ -83,6 +83,13 @@ export default function SessionClient() {
     const data = await res.json()
     setBonusXp(data.bonusXp ?? 0)
     setPhase('complete')
+
+    // Fire-and-forget: update AI profile + radar scores
+    fetch('/api/profile/update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId }),
+    }).catch(() => { /* non-critical, ignore errors */ })
   }
 
   function handleHint() {
