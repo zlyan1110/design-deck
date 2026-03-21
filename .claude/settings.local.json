@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npx create-next-app@latest . --typescript --tailwind --eslint --app --src-dir=no --import-alias=\"@/*\" --yes)",
+      "Bash(/Users/zlyan/Desktop/design-deck/.gitignore:*)",
+      "Bash(npm run:*)",
+      "WebFetch(domain:supabase.com)",
+      "WebSearch",
+      "Bash(npx tsc:*)",
+      "Bash(wc -l /Users/zlyan/Desktop/design-deck/data/*.json)",
+      "Bash(grep -rn \"case ''mcq''\" /Users/zlyan/Desktop/design-deck --include=\"*.ts\" --include=\"*.tsx\")"
+    ]
+  }
+}

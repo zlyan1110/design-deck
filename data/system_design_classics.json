@@ -1,0 +1,531 @@
+{
+  "domain": "System Design Classics",
+  "domain_slug": "system-design-classics",
+  "topics": [
+    {
+      "topic": "URL Shortener",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "A service that maps short codes to long URLs, enabling compact sharing and click analytics.",
+        "core_concept": "The core challenge is generating unique short codes at scale. Key decisions include ID generation strategy (counter-based vs hash-based), storage choice (key-value store for fast lookups), and handling the extreme read-to-write ratio (~100:1). Caching hot URLs is critical since a small percentage of URLs receive the majority of traffic (power-law distribution).",
+        "common_tradeoffs": [
+          "Counter-based IDs (guaranteed unique, predictable) vs Hash-based IDs (no central coordinator, but collision risk)",
+          "SQL (ACID, easy analytics) vs NoSQL (faster key-value lookups, horizontal scaling)",
+          "Cache-all vs Cache-hot (memory cost vs cache hit ratio)"
+        ],
+        "real_world_examples": ["bit.ly uses distributed ID generation with base62 encoding", "TinyURL stores mappings in a distributed key-value store", "t.co (Twitter) pre-generates short URLs for every shared link"],
+        "related_topics": ["Base62 Encoding", "Consistent Hashing", "CDN Caching", "Rate Limiting"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "🔗",
+              "scenario": "You need to convert a 200-character URL into a 7-character code that redirects users to the original page. The service handles 100M new URLs per month.",
+              "hint": "Think about how to generate unique short identifiers at scale..."
+            },
+            "back": {
+              "term": "URL Shortener",
+              "definition": "A service that maps short alphanumeric codes to long URLs using base62 encoding (a-z, A-Z, 0-9), giving 62^7 = 3.5 trillion possible codes.",
+              "example": "bit.ly converts https://example.com/very/long/path?param=value into bit.ly/abc1234 — a 7-char code stored as a key-value pair.",
+              "tags": ["system-design-classics", "key-value", "encoding"]
+            }
+          },
+          "hints": [
+            "This is one of the most commonly asked system design questions — think about the simplest possible mapping system",
+            "You need a function that takes a long string and produces a short, unique identifier",
+            "The answer is a URL shortening service — it maps short codes (like 'abc1234') to full URLs using a key-value store"
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You're designing the ID generation for a URL shortener handling 100M URLs/month across multiple servers. Each short code must be unique.",
+            "optionA": { "name": "Auto-increment Counter", "icon": "🔢", "desc": "Sequential IDs encoded in base62" },
+            "optionB": { "name": "MD5 Hash + Truncate", "icon": "#️⃣", "desc": "Hash the long URL, take first 7 chars" },
+            "correct": "A",
+            "explanation": "A counter-based approach guarantees uniqueness without collision checks. Using a distributed counter (like Twitter's Snowflake) handles multi-server generation. MD5 truncation has significant collision probability at scale — with 100M URLs/month, birthday paradox makes 7-char hash collisions frequent, requiring expensive deduplication."
+          },
+          "hints": [
+            "Think about what happens when two different URLs produce the same short code",
+            "At 100M URLs/month, how likely are collisions with only 7 characters of a hash?",
+            "Counter-based IDs guarantee uniqueness — each number is used exactly once. Hash truncation loses the uniqueness guarantee of the full hash."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Your URL shortener gets 10B redirects/month (~3,800 QPS average). 80% of traffic goes to 20% of URLs. You need to minimize database load.",
+            "optionA": { "name": "Cache All URLs in Redis", "icon": "📦", "desc": "Load entire database into memory" },
+            "optionB": { "name": "LRU Cache for Hot URLs", "icon": "🔥", "desc": "Cache only frequently accessed URLs" },
+            "correct": "B",
+            "explanation": "With power-law distribution, caching the top 20% of URLs serves 80%+ of traffic. Caching all 100M+ URLs wastes memory on URLs that may never be accessed again after the first day. An LRU cache of a few GB handles the hot set efficiently, with cold URLs falling through to the database on rare cache misses."
+          },
+          "hints": [
+            "Consider the access pattern — do all URLs get equal traffic?",
+            "URL access follows a power-law: a small fraction gets most of the clicks. Most URLs are shared once and rarely revisited.",
+            "An LRU (Least Recently Used) cache keeps hot URLs in memory and evicts cold ones — matching the natural traffic pattern perfectly."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for the URL shortener WRITE path (creating a new short URL):",
+            "items": [
+              { "id": "a", "text": "Receive long URL via POST /api/shorten", "correctPos": 0 },
+              { "id": "b", "text": "Generate unique ID (counter or Snowflake)", "correctPos": 1 },
+              { "id": "c", "text": "Encode ID to base62 short code", "correctPos": 2 },
+              { "id": "d", "text": "Store {short_code → long_url} in database", "correctPos": 3 },
+              { "id": "e", "text": "Return short URL to client", "correctPos": 4 }
+            ],
+            "explanation": "The write path is a linear pipeline: accept input → generate unique ID → encode to human-friendly format → persist the mapping → respond. Note that base62 encoding happens AFTER ID generation — the counter produces a number, base62 converts it to a compact alphanumeric string."
+          },
+          "hints": [
+            "Think about what must happen before you can store anything — you need a unique identifier first",
+            "The ID generation and encoding are two separate steps — first get a unique number, then convert it to letters and digits",
+            "The flow is: receive → generate → encode → store → return. Each step depends on the previous one completing."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each URL shortener component to its primary responsibility:",
+            "pairs": [
+              { "left": "Load Balancer", "right": "Distribute redirect requests across servers", "id": "lb" },
+              { "left": "Redis Cache", "right": "Serve hot URL lookups from memory", "id": "rc" },
+              { "left": "Snowflake ID Generator", "right": "Produce unique 64-bit IDs across data centers", "id": "sf" },
+              { "left": "Analytics Queue (Kafka)", "right": "Buffer click events for async processing", "id": "aq" }
+            ]
+          },
+          "hints": [
+            "Think about what each component does best — load balancer handles traffic distribution, not storage",
+            "Redis is an in-memory store — perfect for fast lookups. Kafka is a message queue — perfect for buffering events.",
+            "Snowflake IDs are Twitter's solution for generating unique IDs across distributed servers without coordination."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "senior",
+          "content": {
+            "scenario": "Your URL shortener needs to expand to 3 geographic regions (US, EU, Asia). Users should be redirected with minimal latency regardless of where the URL was created.",
+            "optionA": { "name": "Single Primary DB + Read Replicas", "icon": "📡", "desc": "One write region, replicate reads globally" },
+            "optionB": { "name": "Multi-Region Active-Active", "icon": "🌐", "desc": "Each region handles reads and writes independently" },
+            "correct": "B",
+            "explanation": "For a URL shortener, active-active makes sense because: (1) reads vastly outnumber writes, so write conflicts are rare, (2) each region can generate IDs independently using region-prefixed Snowflake IDs (no coordination needed), and (3) eventual consistency is acceptable — a URL created in EU being unavailable in Asia for a few seconds is tolerable. Single-primary adds cross-region write latency for URL creation."
+          },
+          "hints": [
+            "Consider the read-to-write ratio — redirects (reads) happen 100x more than URL creation (writes)",
+            "If each region can generate unique IDs independently (e.g., region-prefixed Snowflake), do they need to coordinate writes?",
+            "Active-active lets each region serve both reads and writes locally, eliminating cross-region latency for URL creation. The trade-off is brief inconsistency during replication."
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "Chat System",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "A real-time messaging system supporting 1:1 and group conversations with message delivery guarantees.",
+        "core_concept": "The core challenges are maintaining persistent connections for real-time delivery (WebSockets), ensuring message ordering within a conversation, handling offline users (store-and-forward), and scaling to millions of concurrent connections. Message storage must support both recent message queries and historical search.",
+        "common_tradeoffs": [
+          "WebSockets (low latency, bidirectional) vs Long Polling (simpler, more compatible)",
+          "Per-message push vs Batch delivery (latency vs efficiency)",
+          "Strong ordering (sequential IDs) vs Eventual ordering (timestamps with conflict resolution)"
+        ],
+        "real_world_examples": ["WhatsApp uses Erlang for handling millions of concurrent connections per server", "Slack uses WebSockets with a fallback to long polling", "Discord uses Elixir/Erlang for its real-time gateway"],
+        "related_topics": ["WebSockets", "Message Queues", "Presence System", "Push Notifications"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "💬",
+              "scenario": "You need to deliver messages between users instantly — when Alice sends a message, Bob should see it within milliseconds, even if they're on different servers.",
+              "hint": "Think about what kind of connection stays open between client and server..."
+            },
+            "back": {
+              "term": "WebSocket Connection",
+              "definition": "A persistent, bidirectional communication channel between client and server. Unlike HTTP request-response, WebSockets keep the connection open so the server can push messages to the client instantly.",
+              "example": "Slack maintains a WebSocket per user. When a message is sent, the server pushes it directly through the recipient's open connection — no polling needed.",
+              "tags": ["real-time", "networking", "chat"]
+            }
+          },
+          "hints": [
+            "Regular HTTP requires the client to ask the server for updates — but chat needs the server to push instantly",
+            "There's a protocol that keeps a connection open so data can flow in both directions at any time",
+            "WebSockets maintain a persistent connection — the server can push messages to the client without waiting for a request."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Your chat app has 10M daily users. You need to track who is 'online' and show it to their contacts. The status must update within 5 seconds of a user going offline.",
+            "optionA": { "name": "Heartbeat + Redis", "icon": "💓", "desc": "Clients send periodic pings; Redis stores last-seen timestamps" },
+            "optionB": { "name": "WebSocket Connection State", "icon": "🔌", "desc": "Track online status by whether WebSocket is connected" },
+            "correct": "A",
+            "explanation": "Heartbeat + Redis is more reliable. WebSocket connection state can be misleading — connections may linger after network drops (TCP keepalive takes minutes to detect), and users may have multiple devices. A heartbeat every 5 seconds with a 10-second TTL in Redis provides accurate, device-aggregated presence. Redis TTL auto-expires entries when heartbeats stop, naturally handling ungraceful disconnects."
+          },
+          "hints": [
+            "What happens if a user's phone loses signal — does the WebSocket close immediately?",
+            "TCP connections can stay 'open' for minutes after actual network loss. You need an application-level check.",
+            "Heartbeats actively verify the client is alive. Redis TTL automatically cleans up stale entries — no manual expiry logic needed."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for delivering a 1:1 chat message from Alice to Bob:",
+            "items": [
+              { "id": "a", "text": "Alice's client sends message via WebSocket", "correctPos": 0 },
+              { "id": "b", "text": "Chat server validates and assigns message ID", "correctPos": 1 },
+              { "id": "c", "text": "Message stored in database (persistent)", "correctPos": 2 },
+              { "id": "d", "text": "Server checks if Bob is online (presence)", "correctPos": 3 },
+              { "id": "e", "text": "Push message to Bob via WebSocket (or queue for push notification if offline)", "correctPos": 4 }
+            ],
+            "explanation": "The message must be persisted BEFORE delivery attempt — if the server crashes after sending to Bob but before storing, the message is lost forever. Store-then-forward is the standard pattern. Checking Bob's online status determines the delivery method: WebSocket push if online, push notification or store-for-later if offline."
+          },
+          "hints": [
+            "Think about what happens if the server crashes between steps — which data must be safe first?",
+            "The message should be saved to the database before trying to deliver it. If delivery fails, the message is still safe.",
+            "Store first, then deliver. Check online status to decide HOW to deliver (WebSocket vs push notification)."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "senior",
+          "content": {
+            "scenario": "Your group chat supports groups of up to 500 members. When someone sends a message, all members must receive it. How do you handle fan-out?",
+            "optionA": { "name": "Write-time Fan-out", "icon": "📤", "desc": "On send, write message to each member's inbox" },
+            "optionB": { "name": "Read-time Fan-out", "icon": "📥", "desc": "Store once in group, members pull on open" },
+            "correct": "B",
+            "explanation": "For groups up to 500, read-time fan-out is better. Write-time fan-out means every message creates 500 writes — at 100 messages/day in an active group, that's 50K writes/day per group. Read-time stores one message in the group's timeline; members fetch new messages when they open the chat. The trade-off: slightly higher read latency (query group timeline), but massively reduced write amplification."
+          },
+          "hints": [
+            "If a group has 500 members, how many database writes does each message create with write-time fan-out?",
+            "Compare: 1 write + 500 reads-on-demand vs 500 writes + 500 instant deliveries. Which scales better?",
+            "Read-time fan-out stores the message once in the group timeline. Members query it when they open the chat. Vastly fewer writes, slightly slower first load."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each chat system component to its role:",
+            "pairs": [
+              { "left": "WebSocket Gateway", "right": "Maintain persistent connections with clients", "id": "ws" },
+              { "left": "Message Queue (Kafka)", "right": "Decouple message ingestion from delivery", "id": "mq" },
+              { "left": "Cassandra", "right": "Store message history with high write throughput", "id": "cs" },
+              { "left": "Redis Pub/Sub", "right": "Route messages between chat servers in real-time", "id": "rp" }
+            ]
+          },
+          "hints": [
+            "Think about what each technology is best at — Cassandra handles massive write volumes, Redis is ultra-fast for real-time routing",
+            "The WebSocket gateway is the client-facing layer. Kafka buffers messages between services. They serve different purposes.",
+            "Cassandra is optimized for time-series writes (chat history). Redis Pub/Sub enables server-to-server message routing with sub-millisecond latency."
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "News Feed",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "A personalized, chronological or ranked stream of content from accounts a user follows.",
+        "core_concept": "The fundamental decision is fan-out strategy: fan-out on write (pre-compute feeds when posts are created) vs fan-out on read (assemble feeds when users request them). For users following hundreds of accounts, fan-out on write delivers instant feed loads. The celebrity problem (users with millions of followers) requires a hybrid approach — fan-out on write for normal users, fan-out on read for celebrities.",
+        "common_tradeoffs": [
+          "Fan-out on write (fast reads, expensive writes) vs Fan-out on read (cheap writes, slow reads)",
+          "Chronological ordering (simple, real-time) vs Ranked ordering (better engagement, complex ML)",
+          "Pre-computed feeds (stale but fast) vs Live-assembled feeds (fresh but slow)"
+        ],
+        "real_world_examples": ["Twitter uses fan-out on write for most users, fan-out on read for accounts with >500K followers", "Facebook uses a ranked feed with ML-based relevance scoring", "Instagram shifted from chronological to ranked feed in 2016"],
+        "related_topics": ["Fan-out Patterns", "Caching", "Message Queues", "Ranking Algorithms"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "📰",
+              "scenario": "A user follows 500 accounts. When they open the app, they expect to see the latest posts from all followed accounts instantly — not after a 5-second loading spinner.",
+              "hint": "Should the feed be ready before the user opens the app, or computed on the fly?"
+            },
+            "back": {
+              "term": "Fan-out on Write",
+              "definition": "When a user publishes a post, the system immediately pushes it to all followers' pre-computed feed caches. When a follower opens the app, the feed is already assembled and ready to serve.",
+              "example": "Twitter pre-computes timelines: when @user tweets, the tweet is written to the cached timeline of each follower. Opening Twitter reads from this pre-built cache — instant load.",
+              "tags": ["fan-out", "caching", "news-feed"]
+            }
+          },
+          "hints": [
+            "There are two moments you could do the work: when the post is created, or when someone wants to see it",
+            "If you compute the feed at write time, it's ready instantly at read time — but the write becomes expensive",
+            "Fan-out on write means: every time someone posts, copy that post into every follower's feed cache. Reading is then a simple cache lookup."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "A celebrity with 10 million followers posts an update. You need to make this post appear in all followers' feeds.",
+            "optionA": { "name": "Fan-out on Write", "icon": "📤", "desc": "Push to all 10M follower feeds immediately" },
+            "optionB": { "name": "Fan-out on Read", "icon": "📥", "desc": "Fetch celebrity posts when followers open their feed" },
+            "correct": "B",
+            "explanation": "Fan-out on write for a 10M-follower account means 10M write operations per post — this creates massive write amplification and delays. Fan-out on read is better here: when a follower opens their feed, the system fetches recent posts from celebrities they follow and merges them with the pre-computed feed. This is Twitter's actual hybrid approach: fan-out on write for normal users, fan-out on read for high-follower accounts."
+          },
+          "hints": [
+            "Calculate: if the celebrity posts 5 times a day, how many writes per day does fan-out on write create?",
+            "5 posts × 10M followers = 50M writes per day from ONE account. Is that sustainable?",
+            "The hybrid approach: pre-compute feeds for normal users (fan-out on write), but fetch celebrity posts at read time (fan-out on read). Best of both worlds."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You're deciding how to order the news feed. Users complain they miss important posts from close friends because of high-volume accounts flooding the feed.",
+            "optionA": { "name": "Chronological Feed", "icon": "🕐", "desc": "Show posts in time order, newest first" },
+            "optionB": { "name": "Ranked Feed", "icon": "⭐", "desc": "ML model scores relevance, show highest-scored first" },
+            "correct": "B",
+            "explanation": "A ranked feed solves the 'drowning' problem — close friends' posts score higher on relevance (based on interaction history, relationship strength, content type) even if a high-volume news account posted more recently. The trade-off: ranked feeds are complex (need ML infrastructure) and can feel opaque to users. Instagram's switch from chronological to ranked in 2016 was controversial but increased engagement metrics."
+          },
+          "hints": [
+            "In a chronological feed, if someone follows a news account that posts 50 times a day, those posts push friends' content out of view",
+            "A ranking system can weigh factors like: how often you interact with this person, post type, recency, engagement signals",
+            "Ranked feeds prioritize relevance over recency. They're more complex to build but solve the signal-to-noise problem that chronological feeds have at scale."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in order for generating a ranked news feed when a user opens the app:",
+            "items": [
+              { "id": "a", "text": "Fetch pre-computed feed from cache (fan-out on write results)", "correctPos": 0 },
+              { "id": "b", "text": "Merge in celebrity/high-follower posts (fan-out on read)", "correctPos": 1 },
+              { "id": "c", "text": "Apply ranking model to score each post", "correctPos": 2 },
+              { "id": "d", "text": "Filter out seen posts and apply content policy", "correctPos": 3 },
+              { "id": "e", "text": "Return top N posts to client", "correctPos": 4 }
+            ],
+            "explanation": "The feed generation pipeline: start with the pre-computed base (fast cache read), merge in any fan-out-on-read content (celebrity posts), rank everything together (ML scoring), filter (dedup + policy), and return the top results. The ranking step must come AFTER merging all candidates — otherwise celebrity posts would always appear after pre-computed posts regardless of relevance."
+          },
+          "hints": [
+            "You need all candidate posts gathered BEFORE you can rank them — you can't rank what you haven't fetched yet",
+            "First gather candidates from two sources (cache + celebrity fetch), then rank, then filter, then return",
+            "The merge step combines fan-out-on-write results with fan-out-on-read results into one candidate pool for ranking."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each news feed component to what it handles:",
+            "pairs": [
+              { "left": "Fan-out Service", "right": "Distribute new posts to follower feed caches", "id": "fo" },
+              { "left": "Feed Cache (Redis)", "right": "Store pre-computed per-user feed for fast retrieval", "id": "fc" },
+              { "left": "Ranking Service", "right": "Score and order candidate posts by relevance", "id": "rs" },
+              { "left": "Social Graph DB", "right": "Store follow relationships between users", "id": "sg" }
+            ]
+          },
+          "hints": [
+            "The fan-out service does the work of copying posts — it needs to know who follows whom (from the social graph)",
+            "Redis stores the pre-computed feed lists — when a user opens the app, this is what gets read first",
+            "The ranking service is the ML-powered brain that decides post order. The social graph stores the follower/following relationships."
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "Notification System",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "A system that delivers timely alerts to users across multiple channels (push, email, SMS, in-app).",
+        "core_concept": "The core challenge is reliable delivery across unreliable channels with user-configurable preferences. A notification system must handle: prioritization (urgent vs batched), deduplication (don't send the same alert twice), rate limiting (don't spam users), multi-channel routing (push for real-time, email for digests), and tracking (delivered, opened, clicked).",
+        "common_tradeoffs": [
+          "Real-time push (instant but intrusive) vs Batched digest (less intrusive but delayed)",
+          "At-least-once delivery (may duplicate) vs Exactly-once delivery (complex, expensive)",
+          "Centralized notification service (simpler) vs Per-service notification logic (more flexible)"
+        ],
+        "real_world_examples": ["Uber sends real-time push for ride updates and batched email for receipts", "LinkedIn batches social notifications into digest emails", "Slack prioritizes push for DMs, batches channel activity"],
+        "related_topics": ["Message Queues", "Push Notification Services (APNs/FCM)", "Rate Limiting", "User Preferences"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "🔔",
+              "scenario": "Your app needs to send millions of notifications per hour — some urgent (payment received), some less so (someone liked your post). You can't treat them all the same way.",
+              "hint": "Think about how to prioritize and route different types of alerts..."
+            },
+            "back": {
+              "term": "Priority-based Notification Routing",
+              "definition": "A system that classifies notifications by urgency and routes them through appropriate channels: high-priority events (payments, security) get immediate push delivery, while low-priority events (likes, follows) are batched into periodic digests.",
+              "example": "Uber sends an instant push when your driver arrives (P0) but batches your weekly ride summary into a single email (P3).",
+              "tags": ["notifications", "message-routing", "prioritization"]
+            }
+          },
+          "hints": [
+            "Not all notifications are equally urgent — some need instant delivery, others can wait hours",
+            "The key insight is classification: assign priority levels, then route each level through the appropriate channel and timing",
+            "Priority-based routing: P0 (immediate push), P1 (push within minutes), P2 (batched push), P3 (email digest). Different priorities get different treatment."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Your notification system occasionally sends duplicate push notifications — users receive the same 'new message' alert 2-3 times. You need to fix this.",
+            "optionA": { "name": "Idempotency Key in Database", "icon": "🔑", "desc": "Check a unique key before sending; skip if already sent" },
+            "optionB": { "name": "Exactly-once Message Queue", "icon": "📨", "desc": "Use a queue that guarantees no duplicate delivery" },
+            "correct": "A",
+            "explanation": "Idempotency keys are the practical solution. Store a unique notification_id in the database before sending; if a retry attempts the same ID, it's a no-op. Exactly-once delivery in distributed systems is extremely hard to achieve — most message queues offer at-least-once delivery, and the 'exactly-once' guarantees some systems advertise come with significant performance costs. It's simpler and more reliable to accept at-least-once from the queue and dedup at the application layer."
+          },
+          "hints": [
+            "True exactly-once delivery in distributed systems is one of the hardest problems in computer science",
+            "Most real-world systems use at-least-once delivery + application-level deduplication. It's simpler and works.",
+            "An idempotency key check before sending is cheap and effective: if you've already processed notification #12345, skip it. The queue can safely retry without causing duplicates."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in order for processing a notification from event to user's phone:",
+            "items": [
+              { "id": "a", "text": "Event occurs (e.g., new message received)", "correctPos": 0 },
+              { "id": "b", "text": "Event published to notification queue (Kafka)", "correctPos": 1 },
+              { "id": "c", "text": "Notification service consumes event, checks user preferences", "correctPos": 2 },
+              { "id": "d", "text": "Dedup check + rate limit check", "correctPos": 3 },
+              { "id": "e", "text": "Send via APNs/FCM to user's device", "correctPos": 4 }
+            ],
+            "explanation": "The pipeline: event source → queue (decouples producer from consumer) → notification service (applies business logic: preferences, dedup, rate limits) → external delivery service (APNs for iOS, FCM for Android). The dedup and rate limit checks MUST happen before the external send — once pushed to APNs/FCM, you can't unsend it."
+          },
+          "hints": [
+            "The event first needs to be captured and queued before any processing happens",
+            "User preferences and dedup checks must happen BEFORE sending — you can't recall a push notification",
+            "Event → Queue → Process (preferences + dedup + rate limit) → Deliver (APNs/FCM). Checks before send, not after."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each notification concern to the right solution:",
+            "pairs": [
+              { "left": "Deduplication", "right": "Idempotency key check before each send", "id": "dd" },
+              { "left": "Rate Limiting", "right": "Token bucket per user, max N notifications/hour", "id": "rl" },
+              { "left": "Multi-channel Routing", "right": "User preference table: which channels for which event types", "id": "mc" },
+              { "left": "Delivery Tracking", "right": "Callback webhooks from APNs/FCM + open/click tracking pixels", "id": "dt" }
+            ]
+          },
+          "hints": [
+            "Each concern has a standard solution pattern — dedup uses a unique key, rate limiting uses a token bucket",
+            "Multi-channel routing depends on what the USER chose — it's a preference lookup, not a system decision",
+            "Delivery tracking relies on feedback from the push providers (did the device receive it?) and user interaction signals (did they tap it?)."
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "Rate Limiter",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "A system that controls the rate of incoming requests to protect services from overload and abuse.",
+        "core_concept": "Rate limiters sit at the API gateway or application layer and enforce request quotas per user, IP, or endpoint. The main algorithms are: Token Bucket (smooth, allows bursts), Sliding Window (precise, memory-intensive), and Fixed Window Counter (simple, but vulnerable to boundary bursts). Distributed rate limiting across multiple servers requires shared state, typically in Redis.",
+        "common_tradeoffs": [
+          "Token Bucket (allows controlled bursts) vs Sliding Window Log (strict, no bursts allowed)",
+          "Local rate limiting (fast, no shared state) vs Distributed rate limiting (accurate, needs Redis)",
+          "Hard limit (reject immediately) vs Soft limit (queue and delay)"
+        ],
+        "real_world_examples": ["GitHub API uses 5,000 requests/hour per authenticated user with token bucket", "Stripe uses sliding window rate limiting with retry-after headers", "Cloudflare rate limits at the edge using distributed counters"],
+        "related_topics": ["API Gateway", "Redis", "Load Balancing", "Circuit Breaker"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "🚦",
+              "scenario": "Your API is getting hammered by a single user making 10,000 requests per minute, slowing down the service for everyone else. You need to cap each user at 100 requests per minute.",
+              "hint": "Think about a gatekeeper that counts and limits..."
+            },
+            "back": {
+              "term": "Rate Limiter (Token Bucket)",
+              "definition": "A mechanism that limits request throughput by maintaining a 'bucket' of tokens. Each request consumes a token; tokens refill at a fixed rate. When the bucket is empty, requests are rejected until tokens regenerate.",
+              "example": "GitHub's API gives each user 5,000 tokens per hour. Each API call uses 1 token. At 0 tokens, requests return 429 Too Many Requests until the bucket refills.",
+              "tags": ["rate-limiting", "api-gateway", "system-protection"]
+            }
+          },
+          "hints": [
+            "You need something that counts how many requests a user has made and says 'no' when they exceed the limit",
+            "Imagine a bucket that fills with tokens at a steady rate — each request takes one token out",
+            "Token Bucket: bucket holds N tokens, refills at R tokens/second. Each request takes a token. Empty bucket = request rejected (HTTP 429)."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You're choosing a rate limiting algorithm. Your API has bursty traffic — legitimate users sometimes send 50 requests in 1 second, then nothing for 10 seconds. Average rate is 10 req/sec.",
+            "optionA": { "name": "Token Bucket", "icon": "🪣", "desc": "Bucket fills steadily, allows burst up to bucket size" },
+            "optionB": { "name": "Fixed Window Counter", "icon": "📊", "desc": "Count requests per fixed time window (e.g., per minute)" },
+            "correct": "A",
+            "explanation": "Token Bucket handles bursty traffic gracefully — the bucket accumulates tokens during quiet periods, allowing legitimate bursts when needed. Fixed Window Counter has a boundary problem: a user could send 100 requests at 11:59:59 and 100 more at 12:00:01, effectively doubling the rate at the window boundary. Token Bucket's continuous refill model naturally smooths this out."
+          },
+          "hints": [
+            "Think about what happens at the boundary between two time windows in a fixed counter",
+            "Fixed Window: user sends max requests at end of window 1 + start of window 2 = 2x burst at the boundary",
+            "Token Bucket accumulates tokens during idle time, naturally allowing bursts. The refill rate controls the long-term average, the bucket size controls the burst limit."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Your rate limiter runs across 8 API servers behind a load balancer. A user's requests may hit any server. You need accurate per-user rate limiting.",
+            "optionA": { "name": "Local Counter per Server", "icon": "💻", "desc": "Each server tracks its own count independently" },
+            "optionB": { "name": "Centralized Redis Counter", "icon": "🗄️", "desc": "All servers check/increment a shared Redis counter" },
+            "correct": "B",
+            "explanation": "With local counters and 8 servers, a user could effectively get 8x the rate limit by spreading requests across all servers. A centralized Redis counter ensures global accuracy. Redis INCR is atomic and takes <1ms, so the latency overhead is minimal. The trade-off: Redis becomes a dependency — if Redis goes down, you need a fallback policy (fail-open or fail-closed)."
+          },
+          "hints": [
+            "If rate limit is 100/min and you have 8 servers with local counters, what's the effective limit per user?",
+            "8 servers × 100/min local limit = user could send 800/min by round-robin. That defeats the purpose.",
+            "Centralized Redis: all servers check the same counter. Redis INCR is atomic and sub-millisecond. Trade-off: Redis becomes a single point of dependency."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each rate limiting algorithm to its key characteristic:",
+            "pairs": [
+              { "left": "Token Bucket", "right": "Allows controlled bursts up to bucket capacity", "id": "tb" },
+              { "left": "Sliding Window Log", "right": "Tracks exact timestamp of each request for precise limiting", "id": "sw" },
+              { "left": "Fixed Window Counter", "right": "Simple counter that resets at fixed intervals", "id": "fw" },
+              { "left": "Leaky Bucket", "right": "Processes requests at a constant rate, queuing excess", "id": "lb" }
+            ]
+          },
+          "hints": [
+            "Token Bucket allows bursts, Leaky Bucket smooths them out — they sound similar but behave differently",
+            "Sliding Window Log is the most precise but uses the most memory — it stores every individual request timestamp",
+            "Fixed Window is the simplest: just a counter that resets every minute/hour. Leaky Bucket is like a queue with a fixed drain rate."
+          ]
+        }
+      ]
+    }
+  ]
+}

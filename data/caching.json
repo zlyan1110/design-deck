@@ -1,0 +1,798 @@
+{
+  "domain": "Caching",
+  "domain_slug": "caching",
+  "topics": [
+    {
+      "topic": "Cache Strategies",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "A cache strategy defines when and how data is loaded into a cache relative to reads and writes.",
+        "core_concept": "Choosing the right cache strategy determines both performance and data consistency. The key patterns are Cache-Aside (app manages cache), Read-Through (cache fetches on miss), Write-Through (writes go to cache and DB simultaneously), and Write-Back (writes hit cache first, DB asynchronously). Interviewers expect you to reason about which strategy fits a given read/write ratio and consistency requirement.",
+        "common_tradeoffs": [
+          "Cache-Aside (flexible, handles varied data) vs Read-Through (simpler app logic, consistent miss handling)",
+          "Write-Through (strong consistency, higher write latency) vs Write-Back (lower write latency, risk of data loss on crash)",
+          "Warm cache (fast reads from day one) vs Lazy loading (smaller memory footprint, cold start misses)"
+        ],
+        "real_world_examples": [
+          "Facebook TAO uses a read-through cache for social graph data",
+          "Amazon DynamoDB Accelerator (DAX) is a managed read-through/write-through cache in front of DynamoDB",
+          "Memcached at Twitter is used in cache-aside mode — application code explicitly sets and gets"
+        ],
+        "related_topics": ["Cache Invalidation", "Write-Through vs Write-Behind", "Redis vs Memcached", "CDN"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "🗃️",
+              "scenario": "Your app reads user profiles on every request. The database is under load and reads are slow. You want to speed things up, but your team debates whether the app or the cache layer should be responsible for fetching data on a miss.",
+              "hint": "Think about who is responsible for populating the cache when a key is not found..."
+            },
+            "back": {
+              "term": "Cache-Aside (Lazy Loading)",
+              "definition": "The application checks the cache first; on a miss, it fetches from the database, writes the result into the cache, and returns it. The cache only holds data that has actually been requested.",
+              "example": "Twitter's API servers use cache-aside with Memcached — on a cache miss the service queries MySQL, then populates Memcached so the next request is fast.",
+              "tags": ["caching", "read-path", "patterns"]
+            }
+          },
+          "hints": [
+            "Consider who fills the cache when a requested item is missing — the cache itself or your application code?",
+            "The most common caching pattern puts the responsibility on the application: check cache → miss → query DB → store in cache",
+            "Cache-Aside (lazy loading): the app manages cache population on every miss. The cache never contains data that was never requested."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You're building a product catalog for an e-commerce site with 5M items. Reads are 50x more frequent than writes. Occasional stale prices are acceptable for up to 60 seconds.",
+            "optionA": { "name": "Cache-Aside", "icon": "🗃️", "desc": "App checks cache, fetches DB on miss" },
+            "optionB": { "name": "Read-Through", "icon": "➡️", "desc": "Cache transparently fetches from DB on miss" },
+            "correct": "A",
+            "explanation": "Cache-Aside gives you full control over TTL and partial updates — critical when prices change and you need fine-grained invalidation per SKU. Read-Through couples the cache library to your DB schema, making it harder to apply selective TTLs. For a catalog with 5M items, lazy loading also keeps memory usage low: only hot items stay cached rather than pre-loading the entire catalog."
+          },
+          "hints": [
+            "Think about how TTL and selective invalidation work in each model",
+            "Read-Through hides cache logic but makes per-key TTL customization harder — the cache layer owns the fetch logic",
+            "Cache-Aside lets the app set per-item TTLs and invalidate specific keys on price updates. Read-Through standardizes miss handling at the cost of flexibility."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "senior",
+          "content": {
+            "scenario": "You run a banking ledger service. Every write must be reflected immediately on the next read. Data loss on server crash is unacceptable. Write volume is 2,000 QPS.",
+            "optionA": { "name": "Write-Through Cache", "icon": "✍️", "desc": "Write to cache and DB synchronously" },
+            "optionB": { "name": "Write-Back Cache", "icon": "⏪", "desc": "Write to cache, flush to DB asynchronously" },
+            "correct": "A",
+            "explanation": "Write-Through guarantees that the DB is updated synchronously on every write — if the server crashes after a write-through, the DB already has the data. Write-Back buffers writes in memory and flushes asynchronously; a crash before the flush loses in-flight transactions, which is catastrophic for a financial ledger. The extra latency of write-through (~1–2 ms DB round-trip) is acceptable at 2,000 QPS."
+          },
+          "hints": [
+            "Think about what happens to unwritten data if the cache server crashes",
+            "Write-Back holds dirty data in memory temporarily — a crash before the async flush means permanent data loss",
+            "Write-Through commits to the DB on every write. No data lives only in the cache, so a crash loses nothing."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for a Cache-Aside READ path:",
+            "items": [
+              { "id": "a", "text": "Application receives read request for user profile ID 42", "correctPos": 0 },
+              { "id": "b", "text": "Check cache for key 'user:42'", "correctPos": 1 },
+              { "id": "c", "text": "Cache miss — query the primary database", "correctPos": 2 },
+              { "id": "d", "text": "Write result into cache with TTL", "correctPos": 3 },
+              { "id": "e", "text": "Return data to caller", "correctPos": 4 }
+            ],
+            "explanation": "The app always checks the cache first before touching the database. On a miss, it queries the DB, then populates the cache so future requests are served from memory. Writing to the cache before returning avoids a race condition where two concurrent callers both miss and both query the DB."
+          },
+          "hints": [
+            "Think about which step must come before hitting the database",
+            "The cache population step must happen before the response is returned so subsequent callers benefit",
+            "The order is: receive → check cache → DB query (on miss) → populate cache → return. Cache is always checked before the DB."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each cache strategy to its defining characteristic:",
+            "pairs": [
+              { "left": "Cache-Aside", "right": "App explicitly manages cache population on miss", "id": "ca" },
+              { "left": "Read-Through", "right": "Cache layer fetches from DB transparently on miss", "id": "rt" },
+              { "left": "Write-Through", "right": "Every write goes to cache and DB synchronously", "id": "wt" },
+              { "left": "Write-Back", "right": "Writes hit cache first; DB updated asynchronously", "id": "wb" }
+            ]
+          },
+          "hints": [
+            "Start with Write-Back — it's the only strategy where the DB is NOT updated immediately on a write",
+            "Read-Through vs Cache-Aside differ in who fetches on a miss: cache layer vs application code",
+            "Cache-Aside: app fetches. Read-Through: cache fetches. Write-Through: sync DB write. Write-Back: async DB write."
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "Cache Invalidation",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "Cache invalidation is the process of removing or updating stale entries so the cache does not serve outdated data.",
+        "core_concept": "Cache invalidation is notoriously hard because there is no universal right time to expire data. The main mechanisms are TTL-based expiry (simplest, eventual consistency), event-driven invalidation (immediate consistency, requires a change-data pipeline), and versioned keys (sidestep invalidation by changing the key on update). Interviewers test whether you understand the tradeoff between serving stale data and the cost/complexity of keeping the cache perfectly fresh.",
+        "common_tradeoffs": [
+          "TTL expiry (simple, tolerates short staleness) vs Event-driven invalidation (immediate freshness, higher operational complexity)",
+          "Purge on write (strong consistency) vs Lazy expiry on read (avoids thundering herd, tolerates brief staleness)",
+          "Versioned cache keys (zero stale risk, higher storage use) vs In-place invalidation (lower storage, race conditions possible)"
+        ],
+        "real_world_examples": [
+          "Cloudflare uses cache-tags to bulk-invalidate all CDN edges for a given content type with a single API call",
+          "Facebook uses a lease mechanism in Memcached to prevent stale sets after an invalidation (the Thundering Herd problem)",
+          "Varnish Cache supports instant purge via PURGE HTTP verb, used by news sites to bust articles on publish"
+        ],
+        "related_topics": ["Cache Strategies", "Cache Stampede", "CDN", "Event-Driven Architecture"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "🗑️",
+              "scenario": "Your app caches user account details. A user changes their email address, but for the next 10 minutes other parts of the system keep reading the old email from cache. Support tickets pile up.",
+              "hint": "Think about how the cache learns that the data it holds is no longer valid..."
+            },
+            "back": {
+              "term": "Cache Invalidation",
+              "definition": "The act of marking or removing a cached entry when the underlying data changes, ensuring subsequent reads fetch fresh data. Getting this right is one of the hardest problems in distributed systems.",
+              "example": "When a user updates their profile on Facebook, the application sends a DELETE to Memcached for that user's key, forcing the next read to go to the database and re-populate the cache with fresh data.",
+              "tags": ["caching", "consistency", "invalidation"]
+            }
+          },
+          "hints": [
+            "The problem is that the cache doesn't know when the source of truth (the DB) has changed",
+            "There are two main triggers for clearing a cache entry: time passing (TTL) or an explicit signal from the write path",
+            "Cache invalidation: on update, delete or overwrite the relevant cache key so the next reader gets fresh data from the DB."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You cache product inventory counts. Inventory is updated ~500 times/day per warehouse. Your product pages can show counts that are up to 5 minutes stale without business impact.",
+            "optionA": { "name": "TTL-based Expiry", "icon": "⏱️", "desc": "Cache entries expire after fixed time window" },
+            "optionB": { "name": "Write-path Invalidation", "icon": "🔔", "desc": "Delete cache key on every inventory update" },
+            "correct": "A",
+            "explanation": "When 5 minutes of staleness is acceptable and writes are low-frequency, TTL expiry is simpler and robust. Write-path invalidation at 500 updates/day/warehouse across many warehouses introduces a tightly coupled invalidation bus that must not lag or drop messages — adding operational complexity for no user-visible benefit given the 5-minute tolerance."
+          },
+          "hints": [
+            "Consider whether the business tolerance for staleness is smaller or larger than a reasonable TTL",
+            "If staleness tolerance is generous and write frequency is low, the added complexity of event-driven invalidation buys nothing",
+            "TTL fits when staleness tolerance >= TTL window. Write-path invalidation is worth it only when you need near-instant freshness."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "A news site caches article HTML on 200 CDN edge nodes. An editor corrects a factual error and republishes. The corrected content must be live everywhere within 30 seconds.",
+            "optionA": { "name": "Short TTL (30s)", "icon": "⏰", "desc": "All edges re-fetch after 30 seconds" },
+            "optionB": { "name": "Instant CDN Purge", "icon": "🚀", "desc": "API call invalidates all edges immediately" },
+            "correct": "B",
+            "explanation": "A 30-second TTL means 200 edge nodes each independently re-fetch at staggered times, creating an origin traffic spike. More importantly, some nodes may still serve the incorrect article for up to 30 seconds. CDN purge APIs (like Cloudflare's cache-tag purge) invalidate all edges in under 1 second with a single API call, giving deterministic freshness without hammering the origin simultaneously."
+          },
+          "hints": [
+            "Think about the difference between 'eventually expired' and 'immediately invalidated' across 200 nodes",
+            "Short TTL still means every edge independently decides when to expire — you can't control timing",
+            "Instant purge sends a single API call that clears all 200 edges simultaneously. You get deterministic sub-second propagation."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for write-path cache invalidation when a user updates their profile:",
+            "items": [
+              { "id": "a", "text": "Application receives PUT /user/42 with new profile data", "correctPos": 0 },
+              { "id": "b", "text": "Write updated data to the primary database", "correctPos": 1 },
+              { "id": "c", "text": "Delete (invalidate) the 'user:42' cache key", "correctPos": 2 },
+              { "id": "d", "text": "Next read for user 42 results in a cache miss", "correctPos": 3 },
+              { "id": "e", "text": "Cache is repopulated from DB on the miss", "correctPos": 4 }
+            ],
+            "explanation": "The DB must be updated before invalidating the cache — if you invalidate first and the DB write fails, you've evicted valid cache data for no reason. After invalidation, the cache repopulates lazily on the next read (cache-aside pattern), ensuring fresh data without proactive re-warming."
+          },
+          "hints": [
+            "Should you update the DB or invalidate the cache first? Think about what happens if one of the two steps fails",
+            "Invalidating before writing to the DB means a concurrent reader could re-populate the cache with stale data from the old DB value",
+            "Order: write DB first (to ensure durability), then invalidate cache. If the DB write fails, the cache still holds valid data."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each invalidation approach to its primary trade-off:",
+            "pairs": [
+              { "left": "TTL Expiry", "right": "Simple but tolerates bounded staleness", "id": "tt" },
+              { "left": "Write-path Purge", "right": "Immediate freshness; tightly coupled to write path", "id": "wp" },
+              { "left": "Versioned Keys", "right": "No stale reads; old keys accumulate storage cost", "id": "vk" },
+              { "left": "Cache-Tag Purge", "right": "Bulk-invalidate a group of related entries in one call", "id": "ct" }
+            ]
+          },
+          "hints": [
+            "Start with Versioned Keys — it sidesteps invalidation entirely by changing the key name on every update",
+            "Cache-Tag Purge is a CDN-specific feature for invalidating many URLs that share a tag (e.g., all pages for product ID 99)",
+            "TTL: simplest but stale. Write-path: fresh but coupled. Versioned keys: no staleness but storage grows. Cache-tag: bulk CDN invalidation."
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "CDN",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "A Content Delivery Network is a geographically distributed set of servers that cache and serve content from nodes close to end users.",
+        "core_concept": "CDNs reduce latency by serving cached responses from an edge node physically near the user rather than routing every request to the origin. Key design decisions include cache hit ratio optimization (via cache keys and TTLs), origin shield (a mid-tier cache protecting origin from edge misses), and when to use push vs pull CDN models. Interviewers often ask about CDNs in the context of static assets, video streaming, and API acceleration.",
+        "common_tradeoffs": [
+          "Pull CDN (origin fills on first miss, zero pre-provisioning) vs Push CDN (pre-uploaded content, predictable origin load)",
+          "Aggressive TTL (high hit ratio, longer staleness window) vs Short TTL (fresh content, lower hit ratio, more origin load)",
+          "Edge termination of TLS (lower latency for users) vs Origin termination (simpler certificate management)"
+        ],
+        "real_world_examples": [
+          "Netflix uses its Open Connect CDN to pre-position popular titles on ISP-colocated appliances the night before peak hours",
+          "Cloudflare serves over 50 million HTTP requests per second from 300+ edge locations worldwide",
+          "GitHub uses Fastly CDN for serving release assets and static pages with instant cache purge on deploy"
+        ],
+        "related_topics": ["Cache Invalidation", "Cache Strategies", "DNS", "Load Balancer Types"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "🌍",
+              "scenario": "Your video platform's origin servers are in US-East. Users in Tokyo and London report 300ms+ load times for video thumbnails. Your origin is healthy but far away.",
+              "hint": "Think about serving content from servers that are geographically closer to users..."
+            },
+            "back": {
+              "term": "Content Delivery Network (CDN)",
+              "definition": "A globally distributed network of edge servers that cache content close to users, reducing round-trip latency by serving from a nearby node instead of the distant origin.",
+              "example": "Netflix's Open Connect places CDN appliances directly inside ISPs — a user in Tokyo fetches video from an appliance in their own city, not from a US data center.",
+              "tags": ["cdn", "latency", "caching", "networking"]
+            }
+          },
+          "hints": [
+            "The bottleneck isn't server capacity — it's the physical distance data must travel across the internet",
+            "What if you could serve static content from a server in Tokyo itself, rather than routing to US-East?",
+            "A CDN caches content at edge nodes worldwide. Tokyo users hit the Tokyo edge; London users hit the London edge — no cross-ocean round trips."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You're launching a software product with 50 GB of release binaries. Downloads spike 20x on launch day. Files are immutable once published. You want predictable origin load.",
+            "optionA": { "name": "Pull CDN", "icon": "⬇️", "desc": "CDN fetches from origin on first request per edge" },
+            "optionB": { "name": "Push CDN", "icon": "⬆️", "desc": "Upload files to CDN before launch" },
+            "correct": "B",
+            "explanation": "For immutable release binaries known in advance, push CDN lets you pre-distribute files to all edge nodes before launch, so the first request from any region is served from the edge. Pull CDN would send thousands of simultaneous origin-fetch requests on launch day as every edge node misses on the same files simultaneously, potentially overwhelming the origin with a 20x spike."
+          },
+          "hints": [
+            "Think about what happens when thousands of users in different regions all request the same new file within seconds of each other",
+            "Pull CDN has a cold-start problem: every edge node must miss once before it caches a new file",
+            "Push CDN pre-warms all edges before the launch traffic arrives. No simultaneous origin misses on day one."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "A news website serves article HTML that changes when editors publish updates. Articles average 3 updates per day. Page load speed matters most. They use a CDN in front of their CMS.",
+            "optionA": { "name": "1-minute TTL", "icon": "⏱️", "desc": "Edges re-fetch from origin every 60 seconds" },
+            "optionB": { "name": "Long TTL + Instant Purge", "icon": "🔔", "desc": "Cache for 24h, purge on every publish event" },
+            "correct": "B",
+            "explanation": "With only 3 updates/day per article, a 1-minute TTL generates ~1,440 origin fetches/day per article per edge node — most returning unchanged content. Long TTL + instant purge means the CDN caches aggressively and the CMS sends a purge API call only on actual changes, resulting in 3 origin fetches/day per article. Cache hit ratio jumps from ~50% to ~99%+."
+          },
+          "hints": [
+            "Consider how many origin requests a 1-minute TTL generates versus the actual update frequency",
+            "If articles only change 3 times a day, a 1-minute TTL causes thousands of unnecessary origin round-trips",
+            "Long TTL + purge on publish: cache is always fresh AND hit ratio is maximized. TTL should match content change frequency."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for a CDN PULL model serving a user request:",
+            "items": [
+              { "id": "a", "text": "User's browser DNS-resolves to the nearest CDN edge node", "correctPos": 0 },
+              { "id": "b", "text": "Edge node checks its local cache for the requested URL", "correctPos": 1 },
+              { "id": "c", "text": "Cache miss — edge forwards request to origin server", "correctPos": 2 },
+              { "id": "d", "text": "Origin responds; edge caches the response with TTL", "correctPos": 3 },
+              { "id": "e", "text": "Edge returns cached response to user", "correctPos": 4 }
+            ],
+            "explanation": "DNS-based routing (Anycast or GeoDNS) ensures users reach the closest edge before any HTTP transaction begins. The edge then handles the cache lookup locally. On a miss it acts as a transparent proxy to origin. Future requests for the same URL skip steps 2–4 entirely — the hit path is just steps 1, 2, and 5."
+          },
+          "hints": [
+            "Before any HTTP request lands at an edge, DNS routing already determined which edge the user will hit",
+            "The edge must check its own cache before deciding whether to contact the origin",
+            "Flow: DNS → edge cache check → origin fetch (on miss) → edge caches response → serve to user. DNS routing is step zero."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each CDN concept to its definition:",
+            "pairs": [
+              { "left": "Edge Node", "right": "Geographically distributed server that serves cached content", "id": "en" },
+              { "left": "Origin Shield", "right": "Mid-tier cache that absorbs edge misses before they hit origin", "id": "os" },
+              { "left": "Cache-Control", "right": "HTTP header that instructs CDN how long to cache a response", "id": "cc" },
+              { "left": "Anycast", "right": "Network routing that sends users to the nearest edge via same IP", "id": "ac" }
+            ]
+          },
+          "hints": [
+            "Start with Cache-Control — it's the standard HTTP header controlling caching behavior, not CDN-specific",
+            "Origin Shield is a less obvious term: it's an extra caching layer between edge nodes and origin to collapse redundant misses",
+            "Edge Node: serves users. Origin Shield: protects origin. Cache-Control: HTTP caching directive. Anycast: routing to nearest node."
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "Redis vs Memcached",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "Redis and Memcached are the two dominant in-memory caching stores, differing significantly in data structures, persistence, and clustering capabilities.",
+        "core_concept": "Memcached is a pure key-value cache: simple, multi-threaded, and horizontally scalable by adding nodes. Redis supports rich data structures (strings, hashes, lists, sets, sorted sets, streams), optional persistence (RDB snapshots, AOF), pub/sub, Lua scripting, and native cluster mode. The right choice depends on whether you need simple caching (Memcached) or richer data operations and persistence (Redis). Interviewers expect you to justify the choice based on specific feature requirements.",
+        "common_tradeoffs": [
+          "Redis (rich data types, persistence, single-threaded) vs Memcached (simple key-value, multi-threaded, pure cache)",
+          "Redis AOF persistence (durability, slower writes) vs RDB snapshots (fast writes, potential data loss between snapshots)",
+          "Redis Cluster (native sharding, complex ops) vs Client-side sharding with Memcached (simpler servers, smarter client)"
+        ],
+        "real_world_examples": [
+          "Twitter uses Redis for its home timeline — stored as a sorted set of tweet IDs per user",
+          "Pinterest uses Redis sorted sets for its interest graph ranking and recommendation feeds",
+          "Slack uses Redis pub/sub for real-time message fan-out to WebSocket servers"
+        ],
+        "related_topics": ["Cache Strategies", "Distributed Cache", "Pub/Sub", "Rate Limiting"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "⚡",
+              "scenario": "You need to cache leaderboard scores for a game with 1M active players. Users want to see their rank instantly. You need to support atomic increment operations and range queries like 'show top 100 players'.",
+              "hint": "Think about whether a simple key-value store can support sorted range queries efficiently..."
+            },
+            "back": {
+              "term": "Redis Sorted Set",
+              "definition": "A Redis data structure that stores members with associated float scores, keeping them sorted. It supports O(log N) insertions and O(log N + M) range queries, making it ideal for real-time leaderboards.",
+              "example": "Twitter stores a user's home timeline as a Redis sorted set of tweet IDs scored by timestamp — fetching the latest 20 tweets is a single ZREVRANGE call.",
+              "tags": ["redis", "data-structures", "leaderboard", "caching"]
+            }
+          },
+          "hints": [
+            "A plain key-value store can store scores but can't efficiently answer 'who are the top 100 players?' without scanning all keys",
+            "You need a data structure that keeps scores sorted and supports fast rank queries — not just get/set",
+            "Redis Sorted Sets maintain ordered rankings automatically. ZADD to update a score, ZRANK to get rank, ZRANGE to get top-N — all in O(log N)."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You're building a session store for a web app with 500K concurrent users. Sessions are simple key-value blobs (session_id → JSON). You need sub-millisecond GET latency. No persistence required.",
+            "optionA": { "name": "Memcached", "icon": "🧠", "desc": "Pure in-memory key-value, multi-threaded" },
+            "optionB": { "name": "Redis", "icon": "🔴", "desc": "In-memory store with rich types and persistence" },
+            "correct": "A",
+            "explanation": "For pure key-value session storage with no persistence requirement, Memcached's multi-threaded architecture gives marginally better throughput per CPU core for simple GET/SET workloads. Redis is single-threaded for command processing (until Redis 6 I/O threads), so Memcached saturates more cores under high concurrency. When sessions are simple blobs and you don't need Redis features, Memcached's simplicity and threading model are advantages."
+          },
+          "hints": [
+            "Both work for simple key-value, but consider threading model under 500K concurrent connections",
+            "Redis processes commands in a single thread — Memcached uses multiple threads to handle concurrent requests in parallel",
+            "For simple key-value with no rich features needed, Memcached's multi-threaded model can serve more concurrent requests per CPU core."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "A ride-sharing app needs to track 2M active driver locations, support geospatial nearest-driver queries, and pub/sub for real-time location updates pushed to riders.",
+            "optionA": { "name": "Redis", "icon": "🔴", "desc": "Native Geo commands, pub/sub, Lua scripting" },
+            "optionB": { "name": "Memcached", "icon": "🧠", "desc": "Simple key-value, no native geo or pub/sub" },
+            "correct": "A",
+            "explanation": "This scenario requires three Redis-specific capabilities: GEOADD/GEORADIUS for nearest-driver queries, pub/sub for real-time fan-out, and sorted sets for ranking. Memcached is a pure key-value store with no geospatial commands, no pub/sub, and no sorted structures. You'd have to implement all three in your application layer, adding significant complexity and likely requiring an additional service (e.g., Kafka for pub/sub)."
+          },
+          "hints": [
+            "List the features the scenario requires — can a pure key-value store fulfill them all?",
+            "Geospatial queries and pub/sub are not possible with Memcached without external infrastructure",
+            "Redis has native GEOADD/GEORADIUS commands and built-in pub/sub. Memcached would require replacing Redis with multiple specialized services."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for Redis AOF (Append-Only File) write persistence:",
+            "items": [
+              { "id": "a", "text": "Client sends INCR counter to Redis", "correctPos": 0 },
+              { "id": "b", "text": "Redis executes the command in memory", "correctPos": 1 },
+              { "id": "c", "text": "Redis appends the command to the AOF log on disk", "correctPos": 2 },
+              { "id": "d", "text": "Redis sends OK response to the client", "correctPos": 3 },
+              { "id": "e", "text": "On restart, Redis replays AOF to rebuild in-memory state", "correctPos": 4 }
+            ],
+            "explanation": "Redis executes the command in memory first, THEN writes to AOF — this keeps Redis fast while providing durability. The response is sent after the AOF write (with fsync policy 'everysec', a 1-second window of data loss is possible). On crash recovery, the AOF log replays every command in order to reconstruct the full dataset."
+          },
+          "hints": [
+            "Think about whether Redis writes to disk before or after executing the command — which is faster?",
+            "Redis writes to memory first (for speed), then appends to the log, then acknowledges the client",
+            "Order: receive → execute in RAM → append to AOF → respond to client. On restart, replay AOF from disk to restore state."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each Redis data structure to its best-fit use case:",
+            "pairs": [
+              { "left": "Sorted Set", "right": "Real-time leaderboards with rank queries", "id": "ss" },
+              { "left": "Hash", "right": "Store user profile fields as named sub-keys", "id": "ha" },
+              { "left": "List", "right": "Message queue or activity feed with push/pop", "id": "li" },
+              { "left": "HyperLogLog", "right": "Approximate unique visitor count with minimal memory", "id": "hl" }
+            ]
+          },
+          "hints": [
+            "HyperLogLog is the unusual one — it counts unique items approximately using fixed memory (~12KB regardless of cardinality)",
+            "Sorted Set vs List: both are ordered, but Sorted Set scores by a float value; List is FIFO/LIFO with push/pop",
+            "Sorted Set: rankings. Hash: structured object fields. List: queue/feed. HyperLogLog: unique count estimate."
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "Write-Through vs Write-Behind",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "Write-Through updates the cache and database synchronously on every write, while Write-Behind (Write-Back) updates the cache immediately and flushes to the database asynchronously.",
+        "core_concept": "Write-Through guarantees the cache and database are always in sync: any failure after the write leaves both stores consistent. Write-Behind reduces write latency by acknowledging the client before the DB is updated, but introduces a window of data loss if the cache crashes before the async flush. The choice hinges on whether write latency or durability is the binding constraint. Coalescing writes in Write-Behind also reduces DB load when the same key is updated many times in quick succession.",
+        "common_tradeoffs": [
+          "Write-Through (strong consistency, no data loss) vs Write-Behind (lower write latency, data loss risk on crash)",
+          "Write-Behind with coalescing (reduces DB writes for hot keys) vs Write-Through (every write hits DB, no coalescing)",
+          "Synchronous DB write (blocks until durable) vs Async DB write (returns early, durability depends on crash timing)"
+        ],
+        "real_world_examples": [
+          "MySQL InnoDB buffer pool uses write-behind: dirty pages are flushed to disk asynchronously by background threads",
+          "CPU L1/L2 caches use write-back policy to avoid saturating the memory bus on every instruction-level store",
+          "Amazon DynamoDB Accelerator (DAX) uses write-through to ensure DAX and DynamoDB are always consistent"
+        ],
+        "related_topics": ["Cache Strategies", "Redis vs Memcached", "Distributed Cache", "ACID vs BASE"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "✍️",
+              "scenario": "Your e-commerce checkout service writes order totals to a cache for fast display. The order total must survive a server crash — losing a confirmed order total would mean charging customers incorrectly.",
+              "hint": "Think about whether the database should be updated at the same time as the cache, or later..."
+            },
+            "back": {
+              "term": "Write-Through Cache",
+              "definition": "A caching pattern where every write updates both the cache and the underlying database synchronously before acknowledging the client. The cache and DB are always consistent, at the cost of higher write latency.",
+              "example": "Amazon DAX (DynamoDB Accelerator) uses write-through: when you write an item, DAX updates both its own cache and DynamoDB atomically before returning success — no data lives only in the cache.",
+              "tags": ["caching", "write-path", "consistency", "durability"]
+            }
+          },
+          "hints": [
+            "If the cache crashes after a write, which strategy guarantees the data is already safely in the database?",
+            "Write-Behind acknowledges quickly but the DB update happens later — a crash in that window loses the write",
+            "Write-Through commits to both cache and DB before returning OK. A crash after that loses nothing — the DB already has the data."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "A real-time game leaderboard updates player scores 50,000 times/second. Players can tolerate seeing their score delayed by up to 2 seconds. Each player score is a single integer updated repeatedly.",
+            "optionA": { "name": "Write-Through", "icon": "✍️", "desc": "Every score update writes to DB synchronously" },
+            "optionB": { "name": "Write-Behind", "icon": "⏪", "desc": "Scores buffered in cache, flushed to DB every 2 seconds" },
+            "correct": "B",
+            "explanation": "At 50,000 updates/second, write-through would generate 50,000 DB writes/second — likely overwhelming a relational database. Write-behind coalesces hundreds of increments to the same player's score into a single DB write per flush cycle. With a 2-second tolerance window, a 2-second flush interval is safe. The only risk is losing up to 2 seconds of score data on crash, which is acceptable for a game leaderboard."
+          },
+          "hints": [
+            "What does 50,000 DB writes/second do to a traditional relational database?",
+            "Many of those 50,000 writes per second are likely updating the same player scores repeatedly — do they all need individual DB writes?",
+            "Write-behind coalesces rapid updates to the same key. At 50K writes/sec with 2s tolerance, flush every 2s collapses 100K updates to ~one DB write per player."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "senior",
+          "content": {
+            "scenario": "A payment processing service caches transaction states. It must never lose a committed transaction — even if the cache server crashes mid-write. Write latency up to 20ms is acceptable.",
+            "optionA": { "name": "Write-Through", "icon": "✍️", "desc": "Cache and DB updated synchronously" },
+            "optionB": { "name": "Write-Behind", "icon": "⏪", "desc": "Cache updated; DB flush is asynchronous" },
+            "correct": "A",
+            "explanation": "For payment transactions, durability is non-negotiable. Write-Behind has a durability gap: between the cache write and the async DB flush, the transaction exists only in volatile memory. A cache server crash in this window permanently loses the committed transaction — a financial data loss incident. Write-Through's 20ms DB round-trip latency is well within the acceptable window and eliminates the durability gap entirely."
+          },
+          "hints": [
+            "Map the acceptable data loss window against Write-Behind's async flush timing",
+            "In Write-Behind, what is the state of a transaction between the cache write and the DB flush — and what happens if the server crashes then?",
+            "Write-Behind: transaction exists only in RAM until flushed. A crash before the flush = permanent loss. Write-Through: DB write is synchronous — no durability gap."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for a Write-Behind cache write path:",
+            "items": [
+              { "id": "a", "text": "Client sends write request to the application", "correctPos": 0 },
+              { "id": "b", "text": "Application writes the data to the cache only", "correctPos": 1 },
+              { "id": "c", "text": "Application returns success to the client immediately", "correctPos": 2 },
+              { "id": "d", "text": "Background process accumulates dirty cache entries", "correctPos": 3 },
+              { "id": "e", "text": "Background process flushes dirty entries to the database", "correctPos": 4 }
+            ],
+            "explanation": "The key characteristic of Write-Behind is that the client acknowledgement (step 3) happens before the DB write (step 5). This is what makes it fast and what creates the durability risk. The background flush process (steps 4–5) runs asynchronously — it may coalesce multiple writes to the same key, reducing total DB write volume."
+          },
+          "hints": [
+            "In Write-Behind, does the client wait for the DB write before getting a response?",
+            "The success response goes to the client before the database is updated — that's the defining behavior",
+            "Write-Behind: write cache → ACK client → background flush → DB write. Client never blocks on the DB write."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each cache write policy to its defining property:",
+            "pairs": [
+              { "left": "Write-Through", "right": "DB updated synchronously with every cache write", "id": "wt" },
+              { "left": "Write-Behind", "right": "DB updated asynchronously; trades durability for latency", "id": "wb" },
+              { "left": "Write-Around", "right": "Writes go directly to DB, bypassing the cache entirely", "id": "wa" },
+              { "left": "Read-Through", "right": "Cache fetches from DB transparently on a cache miss", "id": "rt" }
+            ]
+          },
+          "hints": [
+            "Write-Around is the odd one out — it doesn't write to the cache at all, useful for infrequently re-read data",
+            "Read-Through is a read policy, not a write policy — but it's often paired with Write-Through in the same cache layer",
+            "Write-Through: sync DB. Write-Behind: async DB. Write-Around: skip cache on write. Read-Through: cache auto-fetches on miss."
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "Cache Stampede",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "A cache stampede (also called thundering herd) occurs when many concurrent requests simultaneously miss the cache for the same key and all attempt to rebuild it from the database.",
+        "core_concept": "When a popular cache key expires, all in-flight requests that had been served by that key hit the database simultaneously. The DB spike can cause cascading failures. Solutions include mutex/lock (only one request rebuilds, rest wait), probabilistic early recomputation (refresh before expiry), and background refresh (serve stale while asynchronously refreshing). Interviewers test whether you recognize this as a distinct problem from general cache misses and whether you know the standard mitigation patterns.",
+        "common_tradeoffs": [
+          "Mutex lock (prevents redundant DB hits) vs Stale-while-revalidate (no lock contention, serves slightly stale data)",
+          "Probabilistic early expiry (smooth DB load) vs Hard TTL (simpler, but stampede risk at expiry)",
+          "Background refresh (zero-latency for users) vs On-demand rebuild (simpler logic, users see latency on first miss)"
+        ],
+        "real_world_examples": [
+          "Facebook's Memcached paper introduced 'leases' to prevent stampedes — a token given to the first requester on a miss; others wait",
+          "Varnish Cache implements Grace mode (serve stale) and Dog-pile protection (queue waiting requests) natively",
+          "Redis uses SETNX (set if not exists) as a distributed lock to serialize cache rebuild requests"
+        ],
+        "related_topics": ["Cache Invalidation", "Cache Strategies", "Rate Limiting", "Circuit Breaker"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "🐘",
+              "scenario": "Your homepage cache key expires at midnight. At 12:00:00 AM, 5,000 concurrent users hit your site and all get a cache miss simultaneously. Your database receives 5,000 queries for the same homepage data and crashes.",
+              "hint": "Think about what happens when a popular cache entry expires and many requests arrive at exactly the same moment..."
+            },
+            "back": {
+              "term": "Cache Stampede (Thundering Herd)",
+              "definition": "When a heavily-used cache key expires, all concurrent requests miss simultaneously and pile onto the database trying to regenerate the same key — a sudden, self-inflicted traffic spike.",
+              "example": "Facebook described this problem in their Memcached paper: millions of requests for a popular user's profile all miss at once when the cache key expires, sending millions of MySQL queries to the same shard.",
+              "tags": ["caching", "thundering-herd", "availability", "stampede"]
+            }
+          },
+          "hints": [
+            "The problem isn't that the cache missed — it's that ALL requests missed at the exact same instant",
+            "If thousands of requests try to rebuild the same cache key, how many times does the database actually need to be queried?",
+            "Cache stampede: one expiry triggers N simultaneous DB queries for identical data. Mitigation: ensure only one request rebuilds while others wait or are served stale."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Your trending-topics cache key expires every 60 seconds. During peak hours, 2,000 requests/second hit the endpoint. Serving trending topics that are 5–10 seconds stale is acceptable.",
+            "optionA": { "name": "Mutex Lock on Miss", "icon": "🔒", "desc": "First requester rebuilds; others wait for lock" },
+            "optionB": { "name": "Stale-While-Revalidate", "icon": "♻️", "desc": "Serve stale; refresh cache in background" },
+            "correct": "B",
+            "explanation": "Stale-while-revalidate is ideal when brief staleness is acceptable. On expiry, all 2,000 req/s are served the stale value instantly while a single background process refreshes the cache. With mutex, 1,999 requests per second block waiting for the lock holder to rebuild — causing latency spikes exactly when traffic is highest. Given 5–10 second staleness tolerance, there's no reason to block users."
+          },
+          "hints": [
+            "If users can tolerate slightly stale data, do they need to wait while the cache is rebuilt?",
+            "Mutex protects the DB but forces all waiting requests to stall — under 2K req/s that lock queue gets long fast",
+            "Stale-while-revalidate: serve the cached value (even if expired) and refresh asynchronously. Zero user-visible latency spike, no lock contention."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "senior",
+          "content": {
+            "scenario": "A financial dashboard caches per-user account summaries with a 5-minute TTL. Showing stale balances is not acceptable — users must always see their latest balance. The service has 10,000 active users.",
+            "optionA": { "name": "Probabilistic Early Expiry", "icon": "🎲", "desc": "Randomly refresh slightly before TTL ends" },
+            "optionB": { "name": "Stale-While-Revalidate", "icon": "♻️", "desc": "Serve expired value while refreshing async" },
+            "correct": "A",
+            "explanation": "Stale-while-revalidate violates the requirement: it explicitly serves expired (stale) data while refreshing, which means users see old balances for a brief window. Probabilistic early expiry (XFetch algorithm) triggers cache refresh slightly before the TTL expires by probabilistically deciding to refresh when 'current_time + beta * ln(random)' exceeds the expiry time. This refreshes the cache before it expires so users always get fresh data — no stale-serve window."
+          },
+          "hints": [
+            "Stale-while-revalidate by definition serves stale data briefly — can you use that for financial balances?",
+            "Is there a way to prevent the expiry from happening in the first place by refreshing proactively?",
+            "Probabilistic early expiry refreshes the cache before it actually expires, preventing any stale-serve window. Perfect when freshness is required."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for the mutex-lock stampede prevention pattern:",
+            "items": [
+              { "id": "a", "text": "Multiple requests arrive; all detect a cache miss on key 'trending'", "correctPos": 0 },
+              { "id": "b", "text": "First requester acquires a distributed lock (SETNX in Redis)", "correctPos": 1 },
+              { "id": "c", "text": "Other requesters detect lock held; serve stale value or wait", "correctPos": 2 },
+              { "id": "d", "text": "Lock holder queries DB and writes fresh value to cache", "correctPos": 3 },
+              { "id": "e", "text": "Lock holder releases lock; waiting requesters serve from cache", "correctPos": 4 }
+            ],
+            "explanation": "The SETNX atomic operation ensures only one requester wins the lock. The critical design choice at step 3 is whether to serve stale (preferred — no user latency) or make waiters retry (simpler — but adds latency). The lock must have a TTL to prevent deadlock if the lock holder crashes before releasing."
+          },
+          "hints": [
+            "What operation ensures only ONE of the concurrent misses actually queries the database?",
+            "SETNX (Set if Not eXists) is atomic — only the first caller succeeds, serializing who rebuilds the cache",
+            "Flow: all miss → first wins lock → others serve stale/wait → winner rebuilds → winner releases → others hit fresh cache."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each stampede prevention technique to its core mechanism:",
+            "pairs": [
+              { "left": "Mutex Lock", "right": "Serialize rebuild — only one requester queries DB on miss", "id": "ml" },
+              { "left": "Stale-While-Revalidate", "right": "Serve expired value and refresh cache in background", "id": "sw" },
+              { "left": "Probabilistic Early Expiry", "right": "Refresh cache before TTL ends using randomized timing", "id": "pe" },
+              { "left": "Request Coalescing", "right": "Queue concurrent misses; share one DB result among all", "id": "rc" }
+            ]
+          },
+          "hints": [
+            "Request Coalescing is similar to mutex but different: instead of making others wait, it fans out one DB response to all waiting callers",
+            "Probabilistic Early Expiry (XFetch) is proactive — it prevents the expiry from ever causing a stampede by refreshing early",
+            "Mutex: one queries, rest wait. Stale-while-revalidate: serve old, refresh async. Probabilistic: refresh early. Coalescing: share one result."
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "Distributed Cache",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "A distributed cache spans multiple nodes to store data that exceeds single-machine memory, sharing the cache layer across a fleet of application servers.",
+        "core_concept": "Distributing a cache introduces three core challenges: partitioning (which node holds a given key), consistency (handling stale data when nodes diverge), and failure handling (what happens when a cache node goes down). Consistent hashing is the standard partitioning strategy because it minimizes key remapping when nodes are added or removed. Replication adds redundancy but introduces eventual consistency between replicas. Interviewers test whether you understand consistent hashing, replication trade-offs, and hot shard mitigation.",
+        "common_tradeoffs": [
+          "Consistent hashing (minimal remapping on node change) vs Modulo hashing (simple, but remaps almost all keys on node change)",
+          "Replication (high availability) vs No replication (simpler, full cache miss on node failure)",
+          "Sharding by key hash (even distribution) vs Sharding by key range (better for range queries, risk of hot shards)"
+        ],
+        "real_world_examples": [
+          "Facebook's Memcached cluster uses consistent hashing across thousands of nodes to serve billions of requests/day",
+          "Redis Cluster uses hash slots (16,384 slots) divided among nodes, with each node owning a range of slots",
+          "Twitch uses a distributed Redis cache with replica read scaling for low-latency stream metadata serving"
+        ],
+        "related_topics": ["Consistent Hashing", "Redis vs Memcached", "Cache Strategies", "Cache Stampede"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "🌐",
+              "scenario": "Your cache cluster has 10 nodes and uses modulo hashing (key % 10). You add an 11th node. Overnight, your database is hammered with millions of queries. The cache hit rate drops from 95% to near zero.",
+              "hint": "Think about what happens to existing cache keys when you change the number of nodes in modulo hashing...",
+              "scenario_note": ""
+            },
+            "back": {
+              "term": "Consistent Hashing",
+              "definition": "A hashing scheme that maps both cache keys and nodes onto a virtual ring, so adding or removing a node only remaps ~1/N of keys (where N is the number of nodes), instead of rehashing everything.",
+              "example": "Facebook's Memcached deployment uses consistent hashing: when a new cache server is added to a cluster of 100 nodes, only ~1% of keys migrate. With modulo hashing, ~99% would need to move.",
+              "tags": ["distributed-cache", "consistent-hashing", "partitioning", "caching"]
+            }
+          },
+          "hints": [
+            "With 10 nodes and key % 10, what does key % 11 return for most existing keys? Are they the same node?",
+            "Changing N in 'key % N' remaps almost every key to a different node, causing a cold-start across the entire cache",
+            "Consistent hashing maps keys to a ring — adding node 11 only steals keys from its neighbors on the ring. ~1/11 keys move, not all of them."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Your distributed cache cluster serves 1M QPS. One cache node fails. You're using consistent hashing with no replication. What is the impact, and which failure handling strategy is better?",
+            "optionA": { "name": "Consistent Hashing (No Replica)", "icon": "🔵", "desc": "~1/N keys miss; those queries fall to DB" },
+            "optionB": { "name": "Consistent Hashing + 1 Replica", "icon": "🔵🔴", "desc": "Replica promotes; no cache miss on single failure" },
+            "correct": "B",
+            "explanation": "Without replication, a single node failure in a 10-node cluster sends ~100K QPS (1/10th) directly to the database — a sudden 100K QPS spike the DB was not designed to handle. With one replica per shard, the replica promotes instantly and the cache remains warm. The cost is 2x memory per node, which is usually justified to protect the database from failure-induced traffic spikes."
+          },
+          "hints": [
+            "How many QPS flow through each cache node in a 10-node cluster serving 1M total QPS?",
+            "Without a replica, every key on the failed node becomes a live cache miss routed to the DB",
+            "Replication prevents the DB spike: the replica holds the same keys and promotes immediately. Cost is 2x memory per shard node."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "A social network caches celebrity user profiles. The top 100 celebrities each receive 500K requests/minute. Your 20-node consistent-hashing cluster maps each celebrity to exactly one node. That node runs at 100% CPU.",
+            "optionA": { "name": "Virtual Nodes (vnodes)", "icon": "🔮", "desc": "Each physical node owns multiple hash ring positions" },
+            "optionB": { "name": "Key Replication to Multiple Nodes", "icon": "📋", "desc": "Hot keys copied to several nodes; reads load-balanced" },
+            "correct": "B",
+            "explanation": "Virtual nodes improve key distribution across heterogeneous physical nodes but do not solve hot-key problems — a celebrity's key still maps to one vnode/physical node. Replicating hot keys to multiple nodes allows reads to be distributed across all replicas, spreading the 500K req/min load. Facebook uses a similar approach: extremely popular objects are mirrored to all cache nodes in a cluster so no single node becomes a bottleneck."
+          },
+          "hints": [
+            "Virtual nodes help with even distribution of all keys — but does distributing evenly help when one key is 1000x hotter than others?",
+            "The problem is not uneven key distribution — it's that one specific key has overwhelming read volume",
+            "Replicating the hot key to multiple nodes spreads the read load. Virtual nodes can't solve hot-key problems — they improve distribution of all keys."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for consistent hashing key lookup in a distributed cache:",
+            "items": [
+              { "id": "a", "text": "Hash the cache key to a position on the virtual ring", "correctPos": 0 },
+              { "id": "b", "text": "Walk clockwise on the ring to find the first node", "correctPos": 1 },
+              { "id": "c", "text": "Send GET request to that cache node", "correctPos": 2 },
+              { "id": "d", "text": "Cache hit — return value to caller", "correctPos": 3 },
+              { "id": "e", "text": "Cache miss — fetch from DB, populate this cache node", "correctPos": 4 }
+            ],
+            "explanation": "Consistent hashing always produces the same node for a given key as long as the ring topology is unchanged. The clockwise walk is deterministic — every client independently computes the same target node without coordination. Step 5 only happens on a miss; the key is always stored on the same node that the ring points to, keeping the lookup deterministic on future requests."
+          },
+          "hints": [
+            "What comes before finding the node — you need to know WHERE on the ring to start looking",
+            "After hashing the key to a ring position, you always go in one consistent direction to find the owning node",
+            "Hash key to ring position → walk clockwise to first node → GET → hit (return) or miss (fetch DB + cache). Ring position is always the starting point."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each distributed cache concept to its purpose:",
+            "pairs": [
+              { "left": "Consistent Hashing", "right": "Minimize key remapping when cluster size changes", "id": "ch" },
+              { "left": "Virtual Nodes", "right": "Improve even key distribution across heterogeneous nodes", "id": "vn" },
+              { "left": "Hot Key Replication", "right": "Spread read load for extremely popular single keys", "id": "hk" },
+              { "left": "Client-side Sharding", "right": "Application routes to correct shard without proxy overhead", "id": "cs" }
+            ]
+          },
+          "hints": [
+            "Client-side sharding is the simplest architecture — the client library knows the ring and routes directly, no proxy needed",
+            "Virtual Nodes are a refinement of consistent hashing — they add multiple ring positions per physical node for better balance",
+            "Consistent hashing: stable ring mapping. Virtual nodes: balance. Hot key replication: spread hot reads. Client-side sharding: direct routing."
+          ]
+        }
+      ]
+    }
+  ]
+}

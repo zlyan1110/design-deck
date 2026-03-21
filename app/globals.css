@@ -1,0 +1,63 @@
+@import "tailwindcss";
+
+@theme inline {
+  /* Brand */
+  --color-primary:       #FF6B35;
+  --color-primary-dark:  #E85A25;
+  --color-coral:         #E8453C;
+  --color-amber:         #FFB800;
+  --color-green:         #58CC02;
+  --color-sky:           #49C0F8;
+
+  /* Surfaces */
+  --color-background:    #FAFAFA;
+  --color-card:          #FFFFFF;
+  --color-surface:       #F0F0F0;
+  --color-surface-orange: #FFF3EE;
+  --color-surface-amber:  #FFF8E6;
+  --color-surface-green:  #F0FAE8;
+  --color-surface-sky:    #E8F7FF;
+  --color-surface-coral:  #FFEEED;
+
+  /* Text */
+  --color-text:          #3C3C3C;
+  --color-muted:         #777777;
+  --color-hint:          #AFAFAF;
+
+  /* Font */
+  --font-sans: var(--font-nunito);
+}
+
+/* Force light mode */
+:root {
+  --background: #FAFAFA;
+  --foreground: #3C3C3C;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #FAFAFA;
+    --foreground: #3C3C3C;
+  }
+}
+
+body {
+  background-color: #FAFAFA;
+  color: #3C3C3C;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Shared shadow utilities */
+.shadow-card {
+  box-shadow: 0 2px 20px rgba(0, 0, 0, 0.07);
+}
+.shadow-card-sm {
+  box-shadow: 0 1px 10px rgba(0, 0, 0, 0.05);
+}
+.shadow-bottom-nav {
+  box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.06);
+}
