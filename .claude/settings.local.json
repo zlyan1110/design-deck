@@ -10,7 +10,8 @@
       "Bash(wc -l /Users/zlyan/Desktop/design-deck/data/*.json)",
       "Bash(grep -rn \"case ''mcq''\" /Users/zlyan/Desktop/design-deck --include=\"*.ts\" --include=\"*.tsx\")",
       "Bash(find /Users/zlyan/Desktop/design-deck -type f -name *.env* -o -name *secret* -o -name *key* -o -name *token*)",
-      "Bash(npx next:*)"
+      "Bash(npx next:*)",
+      "Bash(node:*)"
     ]
   }
 }

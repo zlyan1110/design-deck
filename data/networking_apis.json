@@ -1,0 +1,797 @@
+{
+  "domain": "Networking & APIs",
+  "domain_slug": "networking-apis",
+  "topics": [
+    {
+      "topic": "REST vs GraphQL",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "REST is an architectural style using fixed HTTP endpoints per resource; GraphQL is a query language where clients specify exactly what data they need in a single request.",
+        "core_concept": "REST's fixed endpoints cause over-fetching (getting more fields than needed) and under-fetching (needing multiple requests to assemble one screen). GraphQL solves both with a single flexible query, but introduces backend complexity: N+1 query problems on resolvers, caching difficulty (POST requests aren't cached by default), and schema versioning overhead. The right choice depends on who controls the clients — internal APIs with diverse clients favor GraphQL; public APIs with stable contracts favor REST.",
+        "common_tradeoffs": [
+          "REST (simple caching via HTTP, stable contracts) vs GraphQL (flexible queries, hard to cache, complex resolvers)",
+          "REST multiple round-trips (under-fetching) vs GraphQL N+1 resolver problem (over-querying the DB)",
+          "REST versioned endpoints (/v1/, /v2/) vs GraphQL deprecation via schema evolution (additive changes only)"
+        ],
+        "real_world_examples": [
+          "GitHub offers both REST API v3 and GraphQL API v4 — GraphQL is preferred for their developer tooling due to flexible data requirements",
+          "Facebook invented GraphQL to solve mobile app over-fetching on their News Feed — one query replaces dozens of REST calls",
+          "Shopify uses GraphQL for its storefront API, allowing merchants to fetch exactly the product fields their store needs"
+        ],
+        "related_topics": ["API Gateway", "gRPC", "WebSockets", "Load Balancer Types"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "📡",
+              "scenario": "A mobile app's home screen needs a user's name, their last 3 orders, and their top 2 recommended products. With REST, this requires 3 separate API calls. On a slow mobile network, the sequential round-trips add 600ms to load time.",
+              "hint": "Think about a query language that lets the client specify all the data it needs in a single request..."
+            },
+            "back": {
+              "term": "GraphQL",
+              "definition": "A query language for APIs where the client describes the exact shape of data it needs. The server returns precisely that structure in one response — no over-fetching, no multiple round-trips.",
+              "example": "Facebook's mobile app uses GraphQL to load the News Feed: one query fetches post content, author profiles, and reaction counts simultaneously — replacing what would be dozens of REST calls on a slow 3G connection.",
+              "tags": ["graphql", "api", "networking", "mobile"]
+            }
+          },
+          "hints": [
+            "Three REST endpoints means three round-trips — is there an API style where the client drives what gets returned in one call?",
+            "What if the client could write a query like 'give me user name + last 3 orders + top 2 recommendations' and get it all at once?",
+            "GraphQL: client sends one query describing exact data needed. Server resolves it all and returns one response. Zero over-fetching or multiple round-trips."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You're building a public payment API consumed by thousands of third-party developers. The API needs stable, versioned contracts. Responses must be cacheable by HTTP CDNs and proxies. Breaking changes must be communicated clearly.",
+            "optionA": { "name": "REST", "icon": "🌐", "desc": "Fixed endpoints, HTTP verbs, CDN-cacheable GETs" },
+            "optionB": { "name": "GraphQL", "icon": "📊", "desc": "Flexible queries over single POST endpoint" },
+            "correct": "A",
+            "explanation": "Public APIs with third-party consumers require stable, discoverable contracts — REST's versioned endpoints (/v1/, /v2/) communicate breaking changes explicitly. GraphQL's single POST endpoint cannot be cached by CDNs or HTTP proxies, losing free caching for read-heavy APIs. REST's HTTP verbs (GET, POST, PUT, DELETE) are universally understood by every HTTP client. GraphQL's power is wasted when external developers need predictability, not flexibility."
+          },
+          "hints": [
+            "What caching infrastructure does a GraphQL POST endpoint lose compared to REST GET endpoints?",
+            "Third-party developers rely on stable, documented endpoints — which API style has 20+ years of tooling for this?",
+            "REST: HTTP caching works out of the box, versioning is explicit, widely understood. GraphQL POST requests bypass CDN caching entirely."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "An internal dashboard aggregates data for 15 different screen layouts. Each screen needs different combinations of user, order, product, and inventory fields. Frontend teams ship 3 new screens per week with different data requirements.",
+            "optionA": { "name": "REST with BFF pattern", "icon": "🌐", "desc": "Backend-for-frontend endpoint per screen layout" },
+            "optionB": { "name": "GraphQL", "icon": "📊", "desc": "Single flexible schema; frontend queries what it needs" },
+            "correct": "B",
+            "explanation": "With 15 screen layouts changing weekly, REST's BFF pattern requires a new endpoint (or BFF update) every time frontend needs a different data shape — backend becomes a bottleneck for every UI iteration. GraphQL lets frontend teams self-serve new data shapes without touching the backend, as long as the schema fields exist. GitHub's engineering team reported that switching their internal tooling to GraphQL cut their backend API iteration time by 60%."
+          },
+          "hints": [
+            "How many REST endpoints would you need for 15 different screen layouts that change weekly?",
+            "With REST BFF, every new screen requires a backend deploy — who is the bottleneck?",
+            "GraphQL lets frontend teams compose any query from existing schema fields. No backend changes for new UI layouts."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for a GraphQL query execution on the server:",
+            "items": [
+              { "id": "a", "text": "Client sends POST request with query string to /graphql", "correctPos": 0 },
+              { "id": "b", "text": "Server parses and validates query against the schema", "correctPos": 1 },
+              { "id": "c", "text": "Execution engine calls resolver functions for each requested field", "correctPos": 2 },
+              { "id": "d", "text": "Resolvers fetch data from databases or downstream services", "correctPos": 3 },
+              { "id": "e", "text": "Server assembles resolver results into the query's response shape", "correctPos": 4 }
+            ],
+            "explanation": "Schema validation (step 2) happens before any data fetching — malformed or unauthorized queries are rejected cheaply without touching databases. Resolvers (step 3) are called per-field, which is why N+1 problems emerge: a list of 100 users each triggering an individual resolver DB call is 100 queries. DataLoader batching addresses this by coalescing resolver calls between steps 3 and 4."
+          },
+          "hints": [
+            "What happens before any database is touched — the server needs to verify the query is valid",
+            "Schema validation comes before resolver execution — invalid queries are rejected without any I/O",
+            "Flow: receive query → validate against schema → call resolvers → resolvers fetch data → assemble response shape."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each API design challenge to the approach that solves it:",
+            "pairs": [
+              { "left": "Over-fetching", "right": "GraphQL — client specifies exact fields needed", "id": "of" },
+              { "left": "N+1 Query Problem", "right": "DataLoader — batch and cache resolver DB calls", "id": "np" },
+              { "left": "API Versioning", "right": "REST /v2/ endpoints or GraphQL schema deprecation", "id": "av" },
+              { "left": "CDN Caching", "right": "REST GET endpoints — cacheable by HTTP headers", "id": "cc" }
+            ]
+          },
+          "hints": [
+            "DataLoader is a GraphQL-specific solution to the N+1 problem — it batches per-field resolver calls into bulk DB queries",
+            "CDN caching only works with GET requests that have consistent URLs — GraphQL's single POST endpoint can't be CDN-cached",
+            "Over-fetching → GraphQL. N+1 → DataLoader. Versioning → /v2/ or deprecation. CDN caching → REST GET."
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "gRPC",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "gRPC is a high-performance RPC framework developed by Google that uses Protocol Buffers for serialization and HTTP/2 for transport, enabling strongly-typed service-to-service communication.",
+        "core_concept": "gRPC's advantages over REST for internal microservices come from three sources: Protocol Buffers (binary serialization, 5–10x smaller payload than JSON), HTTP/2 multiplexing (multiple concurrent streams on one connection, no head-of-line blocking), and code generation (client/server stubs auto-generated from .proto files, preventing contract drift). Its four service types — unary, server streaming, client streaming, and bidirectional streaming — make it suitable for both request-response and real-time streaming use cases.",
+        "common_tradeoffs": [
+          "gRPC (binary, fast, typed, no browser support) vs REST (text, universal browser support, easier debugging)",
+          "Protocol Buffers (compact, requires schema file) vs JSON (human-readable, schema-optional, larger payload)",
+          "gRPC streaming (efficient real-time) vs WebSockets (broader ecosystem, easier to debug)"
+        ],
+        "real_world_examples": [
+          "Google uses gRPC internally for all inter-service communication — it originated from their internal Stubby RPC framework",
+          "Netflix uses gRPC for its inter-microservice communication, reporting 75% reduction in CPU usage versus JSON/REST",
+          "Cloudflare uses gRPC for its internal control plane, leveraging bidirectional streaming for real-time configuration updates"
+        ],
+        "related_topics": ["REST vs GraphQL", "WebSockets", "API Gateway", "Load Balancer Types"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "⚡",
+              "scenario": "Your microservices architecture makes 50,000 internal service-to-service calls per second. Each call serializes a JSON payload averaging 2KB. CPU usage for serialization/deserialization is 40% of each service's total CPU budget.",
+              "hint": "Think about a binary serialization format designed for efficient machine-to-machine communication instead of human-readable JSON..."
+            },
+            "back": {
+              "term": "gRPC with Protocol Buffers",
+              "definition": "A high-performance RPC framework using binary Protocol Buffer serialization and HTTP/2 transport. Protobuf encodes data 5–10x more compactly than JSON, and HTTP/2 multiplexing handles concurrent calls on one connection.",
+              "example": "Netflix migrated inter-service calls from JSON/REST to gRPC and measured 75% CPU reduction — binary Protobuf serialization is orders of magnitude faster than JSON parsing at high call volumes.",
+              "tags": ["grpc", "protobuf", "microservices", "rpc"]
+            }
+          },
+          "hints": [
+            "JSON is human-readable but machine-inefficient — is there a binary format designed specifically for fast machine parsing?",
+            "Protocol Buffers define typed message schemas that compile to 5–10x smaller binary payloads than equivalent JSON",
+            "gRPC + Protobuf: binary serialization replaces JSON parsing. At 50K calls/second, the CPU savings are dramatic."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You're building a backend for a React single-page app with 5M daily users. The API will be called directly from user browsers. You need to choose the communication protocol for client-to-server API calls.",
+            "optionA": { "name": "gRPC", "icon": "⚡", "desc": "Binary Protobuf over HTTP/2, typed contracts" },
+            "optionB": { "name": "REST/JSON", "icon": "🌐", "desc": "HTTP/1.1 JSON, natively supported by all browsers" },
+            "correct": "B",
+            "explanation": "gRPC requires HTTP/2 trailer support for its protocol framing, which browsers do not expose via the Fetch API or XMLHttpRequest. While gRPC-Web exists as a workaround, it requires a proxy (Envoy) to translate gRPC-Web to gRPC, adding infrastructure complexity. REST/JSON works natively in every browser with zero additional infrastructure. gRPC's advantages are compelling for server-to-server calls but irrelevant for browser clients where REST is the correct choice."
+          },
+          "hints": [
+            "Can browsers make native gRPC calls using fetch() or XMLHttpRequest?",
+            "gRPC requires HTTP/2 trailer support — browsers expose HTTP/2 transport but not trailers needed for gRPC framing",
+            "Browsers cannot natively speak gRPC. REST/JSON works everywhere without a translation proxy. gRPC is for server-to-server, not browser-to-server."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "A real-time analytics pipeline needs to stream 100,000 metrics/second from 500 data collector services to an aggregator service. Each metric is a small structured payload (timestamp, name, value). Latency must be under 10ms.",
+            "optionA": { "name": "gRPC Bidirectional Streaming", "icon": "⚡", "desc": "Single persistent HTTP/2 connection, continuous frames" },
+            "optionB": { "name": "REST POST per metric", "icon": "🌐", "desc": "One HTTP request per metric submission" },
+            "correct": "A",
+            "explanation": "REST POST per metric would require 100,000 HTTP connections/second — each with its own TCP handshake, TLS negotiation, and connection setup overhead. gRPC bidirectional streaming establishes one HTTP/2 connection per collector and streams all metrics as framed messages on that connection. HTTP/2 multiplexing and persistent connections eliminate per-request overhead entirely, achieving far sub-10ms per-metric latency at 100K/second."
+          },
+          "hints": [
+            "What is the overhead of establishing a new HTTP connection for each of 100,000 metrics per second?",
+            "REST requires a new TCP+TLS handshake per request. What protocol reuses one connection for all messages?",
+            "gRPC streaming: one HTTP/2 connection per collector, all metrics stream as frames. No per-metric connection overhead. REST would need 100K connections/second."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for setting up gRPC communication between two services:",
+            "items": [
+              { "id": "a", "text": "Define service methods and message types in a .proto file", "correctPos": 0 },
+              { "id": "b", "text": "Run protoc compiler to generate client and server stub code", "correctPos": 1 },
+              { "id": "c", "text": "Implement server logic by extending the generated server stub", "correctPos": 2 },
+              { "id": "d", "text": "Use generated client stub to make type-safe RPC calls from the client service", "correctPos": 3 },
+              { "id": "e", "text": "Deploy; client and server negotiate HTTP/2 connection automatically", "correctPos": 4 }
+            ],
+            "explanation": "The .proto file is the contract between services — it must be defined before any code is generated. protoc code generation (step 2) produces the type-safe stubs both sides use, preventing contract drift. Implementing server logic (step 3) before writing client calls (step 4) ensures the interface is finalized. The HTTP/2 handshake (step 5) is automatic — gRPC handles transport setup transparently."
+          },
+          "hints": [
+            "What is the single source of truth for a gRPC service contract?",
+            "The .proto file must exist before any code can be generated — it defines the API contract for both sides",
+            "Order: define .proto → generate stubs → implement server → use client stubs → deploy. The proto file is always step one."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each gRPC service type to its communication pattern:",
+            "pairs": [
+              { "left": "Unary RPC", "right": "Client sends one request, server sends one response", "id": "ur" },
+              { "left": "Server Streaming", "right": "Client sends one request, server streams multiple responses", "id": "sv" },
+              { "left": "Client Streaming", "right": "Client streams multiple messages, server replies once", "id": "cs" },
+              { "left": "Bidirectional Streaming", "right": "Both sides send streams of messages simultaneously", "id": "bs" }
+            ]
+          },
+          "hints": [
+            "Bidirectional streaming is like a WebSocket — both sides send messages at any time over one connection",
+            "Server streaming fits use cases like 'subscribe to live stock prices' — one subscribe request, continuous price updates",
+            "Unary: 1→1. Server streaming: 1→many. Client streaming: many→1. Bidirectional: many→many simultaneously."
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "WebSockets",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "WebSockets provide a persistent, full-duplex communication channel over a single TCP connection, allowing servers to push data to clients without polling.",
+        "core_concept": "HTTP is inherently request-response — the server can only send data when the client asks. WebSockets upgrade a single HTTP connection into a persistent bidirectional channel after a handshake. The key design challenges are: connection state management at scale (each WebSocket is a stateful, long-lived connection that must be pinned to a server), fan-out (when server receives a message, how to push it to all subscribed clients on different servers), and connection recovery (clients must handle reconnection with exponential backoff).",
+        "common_tradeoffs": [
+          "WebSockets (low latency push, stateful, complex fan-out) vs Long Polling (stateless, simpler, higher latency)",
+          "Server-Sent Events (server-to-client only, HTTP/1.1 compatible) vs WebSockets (bidirectional, requires upgrade)",
+          "Sticky sessions for WebSocket affinity (simple state management) vs Shared pub/sub bus (stateless servers, more infrastructure)"
+        ],
+        "real_world_examples": [
+          "Slack uses WebSockets for real-time message delivery with a fallback to long polling for environments that block WebSocket upgrades",
+          "Figma uses WebSockets for collaborative editing — every cursor move and edit is pushed to all collaborators instantly",
+          "Robinhood uses WebSockets to push real-time stock price updates to 10M+ concurrent connections"
+        ],
+        "related_topics": ["gRPC", "REST vs GraphQL", "Pub/Sub", "Load Balancer Types"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "🔌",
+              "scenario": "You're building a collaborative document editor. When Alice types a character, all 50 collaborators viewing the document must see it within 100ms. With HTTP polling every second, users would see 900ms delays between updates.",
+              "hint": "Think about a protocol that keeps a connection open permanently so the server can push changes to clients instantly..."
+            },
+            "back": {
+              "term": "WebSockets",
+              "definition": "A protocol that upgrades an HTTP connection into a persistent, full-duplex channel — the server can push data to the client at any time without waiting for a request. One TCP connection replaces thousands of polling requests.",
+              "example": "Figma keeps a WebSocket open for every active collaborator. When you move your cursor, Figma's server pushes the position update to all co-editors immediately — no polling required, sub-50ms propagation.",
+              "tags": ["websockets", "real-time", "networking", "push"]
+            }
+          },
+          "hints": [
+            "Polling requires the client to ask repeatedly — what if the server could push whenever it has something to send?",
+            "A persistent open connection between client and server allows the server to send data at any time without a request",
+            "WebSockets: one long-lived connection, server pushes whenever it has data. No polling, no 900ms latency gaps."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "A live sports score app needs to push score updates to 5M concurrent mobile clients. Updates flow only server-to-client. The backend is stateless and deployed behind a load balancer. Updates arrive every 15–30 seconds.",
+            "optionA": { "name": "WebSockets", "icon": "🔌", "desc": "Persistent bidirectional connections per client" },
+            "optionB": { "name": "Server-Sent Events (SSE)", "icon": "📢", "desc": "Unidirectional HTTP stream from server to client" },
+            "correct": "B",
+            "explanation": "SSE is simpler and better suited here: updates are server-to-client only (no need for bidirectional), SSE works over standard HTTP/1.1 (no upgrade needed), supports automatic reconnection natively, and is easily cacheable/proxied. At 5M clients with 15–30 second update intervals, the overhead difference is minimal — but SSE's lower implementation complexity and native browser support (EventSource API) make it the right fit. WebSockets' bidirectional capability is wasted on a unidirectional feed."
+          },
+          "hints": [
+            "Do sports score updates require the client to send any data back to the server?",
+            "If data flows only server→client, do you need the bidirectional overhead of WebSockets?",
+            "SSE is unidirectional server-push over plain HTTP. For read-only feeds, SSE is simpler and has native reconnect support. WebSockets is overkill."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Your chat app has 1M concurrent WebSocket connections across 10 servers (100K per server). A user sends a message to a group chat where members are spread across all 10 servers.",
+            "optionA": { "name": "Sticky Sessions (session affinity)", "icon": "📌", "desc": "Route each user always to same server" },
+            "optionB": { "name": "Pub/Sub message bus (Redis)", "icon": "📡", "desc": "Servers publish; each server delivers to local connections" },
+            "correct": "B",
+            "explanation": "Sticky sessions solve nothing for fan-out: group members are on different servers regardless of affinity. When Server 1 receives a message, it must still notify members on Servers 2–10. A Redis pub/sub bus lets Server 1 publish the message to a channel; all 10 servers subscribe and each delivers the message to their locally-connected members of that group. Sticky sessions only simplify single-user state management, not cross-server fan-out."
+          },
+          "hints": [
+            "Sticky sessions keep a user on the same server — but group members are on different servers. Does affinity help?",
+            "How does Server 1 tell Servers 2–10 to deliver a message to their connected members of the same group?",
+            "Pub/sub bus: Server 1 publishes → Redis broadcasts to all servers → each delivers to locally-connected recipients. Sticky sessions don't solve cross-server fan-out."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for the WebSocket handshake and message flow:",
+            "items": [
+              { "id": "a", "text": "Client sends HTTP GET with 'Upgrade: websocket' header", "correctPos": 0 },
+              { "id": "b", "text": "Server responds with HTTP 101 Switching Protocols", "correctPos": 1 },
+              { "id": "c", "text": "TCP connection is now a WebSocket — HTTP framing is replaced by WS frames", "correctPos": 2 },
+              { "id": "d", "text": "Either side sends data frames at any time without request/response cycle", "correctPos": 3 },
+              { "id": "e", "text": "Either side sends a Close frame; TCP connection is terminated", "correctPos": 4 }
+            ],
+            "explanation": "The HTTP upgrade handshake (steps 1–2) piggybacks on the existing HTTP connection, which is why WebSockets can traverse HTTP infrastructure like reverse proxies. After the 101 response, the protocol is entirely replaced — the connection is no longer HTTP at all, just framed binary/text WebSocket messages. The close handshake is bidirectional — both sides must acknowledge the Close frame before TCP closes."
+          },
+          "hints": [
+            "WebSockets start with an HTTP request — what header signals the upgrade request?",
+            "The 101 response is the server accepting the upgrade — after this, HTTP is gone and the WS protocol takes over",
+            "HTTP Upgrade request → 101 Switching Protocols → WS frames flow both ways → Close frame → TCP terminated."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each real-time communication technique to its defining characteristic:",
+            "pairs": [
+              { "left": "WebSockets", "right": "Full-duplex persistent connection; client and server push freely", "id": "ws" },
+              { "left": "Long Polling", "right": "Client holds request open; server responds when data is ready", "id": "lp" },
+              { "left": "Server-Sent Events", "right": "Unidirectional HTTP stream with native auto-reconnect", "id": "se" },
+              { "left": "Short Polling", "right": "Client sends repeated requests on a fixed interval", "id": "sp" }
+            ]
+          },
+          "hints": [
+            "Short Polling is the simplest approach — just call the API every N seconds, regardless of whether data changed",
+            "Long Polling is the HTTP hack before WebSockets existed — the server holds the connection until it has something to send",
+            "WebSockets: bidirectional persistent. Long polling: blocked request. SSE: server push only. Short polling: fixed-interval requests."
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "DNS",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "DNS (Domain Name System) is a hierarchical distributed database that translates human-readable domain names into IP addresses that computers use to route traffic.",
+        "core_concept": "DNS resolution involves a hierarchy of resolvers: recursive resolver (ISP or 8.8.8.8) → root nameserver → TLD nameserver → authoritative nameserver. Each step is cached by TTL to avoid re-querying. In system design, DNS is used for load balancing (DNS round-robin), failover (low TTL + fast propagation), geo-routing (GeoDNS sends users to nearest region), and service discovery in microservices. Interviewers expect you to reason about TTL trade-offs and understand that DNS changes are not instantaneous.",
+        "common_tradeoffs": [
+          "Low TTL (fast failover, more DNS queries and latency) vs High TTL (fewer queries, slow propagation on change)",
+          "DNS round-robin load balancing (no infrastructure, client-side) vs Load balancer (health checks, intelligent routing)",
+          "GeoDNS (route users by geography) vs Anycast (route to nearest node at BGP level, faster)"
+        ],
+        "real_world_examples": [
+          "Cloudflare uses Anycast routing — the IP 1.1.1.1 is announced from 300+ data centers, so users automatically reach the nearest one",
+          "Netflix uses GeoDNS to route users to the nearest regional Open Connect CDN cluster based on their IP geolocation",
+          "GitHub reduced their DNS TTL from 300s to 60s before a major infrastructure migration to speed up failover propagation"
+        ],
+        "related_topics": ["Load Balancer Types", "CDN", "API Gateway", "SSL/TLS"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "🌐",
+              "scenario": "A user types 'www.example.com' in their browser. Their computer needs to find the IP address to connect to. Their local network doesn't have the answer cached. The browser is waiting.",
+              "hint": "Think about the distributed system that translates domain names into IP addresses through a hierarchy of servers..."
+            },
+            "back": {
+              "term": "DNS Resolution",
+              "definition": "A hierarchical lookup process: the client queries a recursive resolver, which asks the root nameserver, then the TLD nameserver (.com), then the authoritative nameserver — which returns the final IP address. Each answer is cached by its TTL.",
+              "example": "When you visit google.com, your ISP's recursive resolver asks the root nameserver where '.com' lives, then asks the .com TLD nameserver where 'google.com' lives, then asks Google's authoritative nameserver for the final IP — all in ~10ms.",
+              "tags": ["dns", "networking", "resolution", "infrastructure"]
+            }
+          },
+          "hints": [
+            "The browser needs an IP address — it can't connect to 'www.example.com' directly. What translates names to IPs?",
+            "DNS has a hierarchy: root servers know about TLDs (.com), TLD servers know about domains, authoritative servers know the actual IP",
+            "DNS resolution: recursive resolver → root → TLD (.com) → authoritative nameserver → IP address returned and cached by TTL."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Your service has a primary data center in US-East and a failover data center in US-West. The current DNS TTL is 3600 seconds (1 hour). US-East experiences a complete outage. You update DNS to point to US-West.",
+            "optionA": { "name": "TTL = 3600s (1 hour)", "icon": "⏰", "desc": "Existing cached DNS responses valid for 1 more hour" },
+            "optionB": { "name": "TTL = 60s (1 minute)", "icon": "⚡", "desc": "Cached responses expire quickly; failover propagates fast" },
+            "correct": "B",
+            "explanation": "With a 3600s TTL, users whose DNS is cached will continue trying to reach the dead US-East IP for up to 1 hour after you update DNS — your outage window is 1 hour for cached clients. A 60s TTL means most clients get the updated US-West IP within 1–2 minutes. The cost is 60x more DNS queries during normal operation, but for services requiring high availability, the failover speed benefit vastly outweighs the query overhead."
+          },
+          "hints": [
+            "How long can clients continue using the old IP after you update DNS?",
+            "TTL is the duration a cached DNS record is considered valid — it directly controls failover propagation speed",
+            "Low TTL = fast failover. High TTL = fewer DNS queries but slow propagation. For HA, set TTL low (60s) before planned changes."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "A global CDN needs to route 10M users per second to the nearest of 50 data centers worldwide. The routing must happen at the network layer, not the application layer, to minimize latency.",
+            "optionA": { "name": "GeoDNS", "icon": "🌍", "desc": "DNS returns different IPs based on client's geo-IP" },
+            "optionB": { "name": "Anycast", "icon": "📡", "desc": "Same IP announced from all 50 data centers via BGP" },
+            "correct": "B",
+            "explanation": "Anycast routing happens at the BGP (Border Gateway Protocol) level: all 50 data centers announce the same IP address, and internet routers automatically route each user to the geographically nearest data center — before any DNS lookup occurs. GeoDNS requires a DNS query round-trip and has TTL caching delays. Anycast is essentially instantaneous routing and is how Cloudflare's 1.1.1.1 and Google's 8.8.8.8 route billions of users to the nearest resolver."
+          },
+          "hints": [
+            "GeoDNS works at the DNS layer with TTL delays — what works at the BGP routing layer with no DNS involved?",
+            "Anycast: every data center advertises the same IP. Routers pick the nearest one — no DNS round-trip needed",
+            "Anycast routes at network layer (BGP) — users reach the nearest node before DNS even resolves. GeoDNS works but has TTL propagation delays."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for a full DNS resolution (cold cache, no cached entries):",
+            "items": [
+              { "id": "a", "text": "Browser checks its local DNS cache — no entry found", "correctPos": 0 },
+              { "id": "b", "text": "Query sent to recursive resolver (ISP or 8.8.8.8)", "correctPos": 1 },
+              { "id": "c", "text": "Recursive resolver queries a root nameserver for .com TLD location", "correctPos": 2 },
+              { "id": "d", "text": "Recursive resolver queries the .com TLD nameserver for example.com's NS records", "correctPos": 3 },
+              { "id": "e", "text": "Recursive resolver queries example.com's authoritative nameserver; returns IP to browser", "correctPos": 4 }
+            ],
+            "explanation": "The cache check (step 1) always comes first — DNS is designed to avoid queries whenever possible. The recursive resolver does the hierarchical legwork: root → TLD → authoritative. The root server doesn't know example.com's IP — it only knows which TLD server handles .com. Each step narrows the hierarchy until the authoritative nameserver for example.com gives the final answer."
+          },
+          "hints": [
+            "What does the browser check before making any network request for a domain name?",
+            "The root nameserver doesn't know individual domain IPs — it only knows where TLD nameservers live",
+            "Cache check → recursive resolver → root (knows TLDs) → TLD (knows authoritative NS) → authoritative (knows IP)."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each DNS record type to its purpose:",
+            "pairs": [
+              { "left": "A Record", "right": "Maps domain name to IPv4 address", "id": "ar" },
+              { "left": "CNAME Record", "right": "Aliases one domain name to another domain name", "id": "cn" },
+              { "left": "MX Record", "right": "Specifies mail servers for the domain", "id": "mx" },
+              { "left": "TXT Record", "right": "Arbitrary text for domain verification and SPF/DKIM", "id": "tx" }
+            ]
+          },
+          "hints": [
+            "CNAME (Canonical Name) is useful for CDNs — your domain points to a CDN's domain, which the CDN resolves to the nearest IP",
+            "MX records are specifically for email routing — they tell mail servers where to deliver @yourdomain.com email",
+            "A: domain → IPv4. CNAME: domain → domain alias. MX: mail server for domain. TXT: arbitrary text for verification/auth."
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "API Gateway",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "An API Gateway is a server that acts as the single entry point for all client requests, routing them to the appropriate microservice while handling cross-cutting concerns like auth, rate limiting, and logging.",
+        "core_concept": "In a microservices architecture, without an API Gateway, every client must know the addresses of dozens of services, handle auth independently, and deal with service-level failures. An API Gateway centralizes: request routing, authentication/authorization, rate limiting, request/response transformation, SSL termination, and observability. The risk is that the gateway becomes a single point of failure and a deployment bottleneck — solutions include redundant deployments and keeping business logic out of the gateway.",
+        "common_tradeoffs": [
+          "Centralized gateway (single entry point, easier cross-cutting concerns) vs Service mesh (distributed sidecars, no single bottleneck)",
+          "Fat gateway (routing + auth + transformation + aggregation) vs Thin gateway (routing + auth only; services handle own logic)",
+          "Managed gateway (AWS API Gateway, Kong) vs Self-hosted (full control, operational burden)"
+        ],
+        "real_world_examples": [
+          "Netflix uses Zuul (later replaced by Zuul 2) as its API gateway — handling 100B+ requests/day with routing, auth, and rate limiting",
+          "Uber uses a custom API gateway for its mobile apps that aggregates responses from 50+ microservices into one mobile-optimized response",
+          "AWS API Gateway handles authentication, throttling, and routing for millions of serverless Lambda functions at scale"
+        ],
+        "related_topics": ["REST vs GraphQL", "Load Balancer Types", "Rate Limiting", "SSL/TLS"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "🚪",
+              "scenario": "Your app has 20 microservices. Every service implements its own auth token validation, rate limiting, and request logging. A security bug in the auth library requires patching all 20 services. Releases take a week.",
+              "hint": "Think about centralizing shared infrastructure concerns in one layer so services don't each implement them independently..."
+            },
+            "back": {
+              "term": "API Gateway",
+              "definition": "A single entry point for all client API traffic that handles cross-cutting concerns — authentication, rate limiting, routing, SSL termination, and logging — so individual microservices don't each implement them.",
+              "example": "Netflix's Zuul gateway validates JWTs for all 100B+ daily requests before any traffic reaches a microservice. A security patch to auth logic requires one gateway deploy, not 50 service deployments.",
+              "tags": ["api-gateway", "microservices", "auth", "routing"]
+            }
+          },
+          "hints": [
+            "If 20 services each implement auth, rate limiting, and logging independently, how many places need updating when a policy changes?",
+            "What architectural component can intercept all traffic before it reaches services, applying shared policies in one place?",
+            "API Gateway: one entry point, one auth implementation, one rate limiter. Policy changes require one deploy, not twenty."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Your mobile app needs to display a user's dashboard that requires data from 5 microservices: profile, orders, recommendations, notifications, and loyalty points. Currently the app makes 5 separate API calls, adding 500ms on mobile networks.",
+            "optionA": { "name": "API Gateway with Response Aggregation", "icon": "🚪", "desc": "Gateway fans out to 5 services, merges into one response" },
+            "optionB": { "name": "Client makes 5 parallel REST calls", "icon": "📱", "desc": "App calls each service independently, assembles locally" },
+            "correct": "A",
+            "explanation": "Even in parallel, 5 calls from a mobile client require 5 round-trips over a high-latency mobile network (50–100ms per call). The gateway fans out to all 5 services on the internal network (sub-5ms per call), aggregates the results server-side, and returns one response. The mobile client makes one round-trip instead of five. This Backend-for-Frontend (BFF) pattern reduces total mobile latency from ~500ms to ~100ms."
+          },
+          "hints": [
+            "Even if the 5 calls are parallel, how much latency does each mobile-network round-trip add?",
+            "Server-side fan-out to 5 internal services takes ~5ms total; 5 mobile round-trips take 50–100ms each",
+            "Gateway aggregation: one mobile round-trip (100ms) + 5 internal calls (5ms). Parallel client calls: 5 mobile round-trips × 50ms = 250ms minimum."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "senior",
+          "content": {
+            "scenario": "A 200-microservice platform needs mutual TLS authentication between every service pair, circuit breakers, retries, and distributed tracing. The team evaluates an API gateway vs a service mesh.",
+            "optionA": { "name": "Central API Gateway", "icon": "🚪", "desc": "All inter-service traffic routed through one gateway" },
+            "optionB": { "name": "Service Mesh (Istio/Envoy)", "icon": "🕸️", "desc": "Sidecar proxy on each service handles its own mTLS and observability" },
+            "correct": "B",
+            "explanation": "Routing all inter-service traffic through a central gateway at 200 services creates a massive single point of failure and a traffic bottleneck — every service-to-service call traverses the gateway, adding latency and concentrating blast radius. A service mesh deploys sidecar proxies (Envoy) alongside each service, handling mTLS, retries, and tracing at the source without a central choke point. API gateways are for north-south traffic (client-to-service); service meshes are for east-west traffic (service-to-service)."
+          },
+          "hints": [
+            "What happens to inter-service call latency if all 200 services must route through one central gateway?",
+            "API gateways are designed for external client traffic (north-south); service meshes are designed for internal traffic (east-west)",
+            "Service mesh: distributed sidecars handle mTLS and observability locally. API gateway as central east-west router = bottleneck + SPOF."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for an API Gateway processing an incoming client request:",
+            "items": [
+              { "id": "a", "text": "Receive client request and terminate SSL/TLS", "correctPos": 0 },
+              { "id": "b", "text": "Authenticate request (validate JWT or API key)", "correctPos": 1 },
+              { "id": "c", "text": "Apply rate limiting check for the client identity", "correctPos": 2 },
+              { "id": "d", "text": "Route request to the correct upstream microservice", "correctPos": 3 },
+              { "id": "e", "text": "Return upstream response to client; log request metrics", "correctPos": 4 }
+            ],
+            "explanation": "SSL termination is first because the gateway needs to inspect the plaintext request for subsequent steps. Authentication before rate limiting ensures rate limits are applied per-identity, not per-IP (which is easy to spoof). Rate limiting before routing avoids hitting upstream services with requests that will be rejected anyway. Logging happens last after the full request-response cycle is available."
+          },
+          "hints": [
+            "You can't inspect headers or body until SSL is terminated — what happens first?",
+            "Authentication must precede rate limiting so limits are enforced per-user, not per-IP",
+            "SSL termination → auth → rate limit → route to service → return response + log. Reject early for unauthenticated or rate-limited requests."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each API Gateway responsibility to its benefit:",
+            "pairs": [
+              { "left": "SSL Termination", "right": "Offload TLS decryption from backend services", "id": "sl" },
+              { "left": "Rate Limiting", "right": "Protect services from traffic spikes and abuse", "id": "rl" },
+              { "left": "Request Routing", "right": "Map URL paths to the correct upstream microservice", "id": "rr" },
+              { "left": "Auth Enforcement", "right": "Centralize identity validation — services trust the gateway", "id": "ae" }
+            ]
+          },
+          "hints": [
+            "SSL Termination at the gateway means backend services communicate over plain HTTP internally — simplifying their certificate management",
+            "Auth Enforcement at the gateway lets backend services skip token validation entirely — they trust any request that passed the gateway",
+            "SSL termination: offload crypto. Rate limiting: abuse protection. Routing: path → service mapping. Auth: centralized identity check."
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "Load Balancer Types",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "Load balancers distribute incoming traffic across multiple servers to prevent any single server from becoming a bottleneck, with different types operating at different layers of the network stack.",
+        "core_concept": "Layer 4 (L4) load balancers operate at the TCP/UDP level — they route packets without inspecting content, making them fast but limited to IP/port-based routing. Layer 7 (L7) load balancers operate at the HTTP level — they can route based on URL paths, headers, cookies, and content, enabling sophisticated routing but at higher CPU cost. The choice determines whether you can do content-based routing, SSL termination, sticky sessions by cookie, or A/B testing.",
+        "common_tradeoffs": [
+          "L4 load balancer (fast, low latency, no content inspection) vs L7 load balancer (content-aware routing, SSL termination, higher CPU cost)",
+          "Round-robin (simple, equal distribution) vs Least connections (optimal for variable-duration requests)",
+          "Active-passive HA (simple failover) vs Active-active HA (higher throughput, complex state sync)"
+        ],
+        "real_world_examples": [
+          "AWS Network Load Balancer (NLB) is an L4 balancer handling millions of requests/second with sub-1ms latency for TCP/UDP workloads",
+          "AWS Application Load Balancer (ALB) is an L7 balancer supporting path-based routing (/api/ to one target group, /static/ to another)",
+          "Nginx acts as an L7 load balancer at companies like Dropbox, serving as a reverse proxy with URL rewriting and SSL termination"
+        ],
+        "related_topics": ["API Gateway", "DNS", "SSL/TLS", "Horizontal vs Vertical Scaling"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "⚖️",
+              "scenario": "Your API service has 10 backend servers. All traffic currently hits server 1 because clients hardcode its IP. Server 1 is at 100% CPU. Servers 2–10 are idle. Adding more servers won't help until traffic is distributed.",
+              "hint": "Think about a component that sits in front of all servers and spreads incoming requests across them automatically..."
+            },
+            "back": {
+              "term": "Load Balancer",
+              "definition": "A component that distributes incoming network traffic across multiple backend servers using an algorithm (round-robin, least-connections, IP hash). Clients connect to the load balancer's IP; it forwards to a healthy backend.",
+              "example": "AWS ALB distributes traffic across 10 EC2 instances. Each new HTTP request goes to the next server in round-robin order. Health checks remove unhealthy instances automatically — no manual intervention needed.",
+              "tags": ["load-balancing", "scalability", "networking", "availability"]
+            }
+          },
+          "hints": [
+            "The problem is traffic concentration — all requests go to one place. What sits in front to spread them evenly?",
+            "A single public IP that forwards requests to one of N backend servers based on an algorithm",
+            "Load balancer: single entry point that distributes requests across all healthy backends. Clients always connect to the balancer, never directly to backends."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "A financial trading platform runs WebSocket connections for real-time market data. Each WebSocket session holds in-memory state (subscriptions list) on the connected server. Connections last 8+ hours.",
+            "optionA": { "name": "L7 LB with Cookie-based Sticky Sessions", "icon": "🍪", "desc": "Client always routes to same server by cookie" },
+            "optionB": { "name": "L4 LB with IP Hash", "icon": "🔢", "desc": "Client routes to server based on source IP hash" },
+            "correct": "A",
+            "explanation": "L7 sticky sessions by cookie are more reliable than IP hash for long-lived WebSocket connections. IP hash fails when clients are behind NAT (many users sharing one IP all hash to the same server, creating a hotspot) or when clients use mobile networks (IP changes frequently, breaking the session). Cookie-based stickiness uniquely identifies the session regardless of IP changes, ensuring the client always reconnects to the same backend server holding its subscription state."
+          },
+          "hints": [
+            "What happens to IP-hash routing when many users share one NAT IP or a mobile user's IP changes?",
+            "NAT means thousands of users may share one public IP — they'd all hash to the same backend server",
+            "Cookie-based sticky sessions survive IP changes (mobile) and NAT scenarios. IP hash creates hotspots under NAT and breaks on IP change."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "A game server handles UDP packets for 100,000 concurrent players. Packets must be forwarded with sub-1ms latency. No content inspection or SSL termination is needed — just fast packet forwarding.",
+            "optionA": { "name": "L4 Load Balancer (TCP/UDP)", "icon": "⚡", "desc": "Routes packets by IP/port without content inspection" },
+            "optionB": { "name": "L7 Load Balancer (HTTP)", "icon": "🌐", "desc": "Parses HTTP headers for routing decisions" },
+            "correct": "A",
+            "explanation": "L7 load balancers must parse the full HTTP request to make routing decisions — this involves buffering the request, parsing headers, and potentially decrypting TLS. For UDP game packets that need sub-1ms forwarding, this parsing overhead is unacceptable. L4 load balancers forward packets based purely on destination IP/port with negligible processing overhead, achieving microsecond-level forwarding latency. Additionally, L7 load balancers don't support UDP — they operate on HTTP only."
+          },
+          "hints": [
+            "L7 load balancers inspect HTTP headers — what protocol does this gaming workload use?",
+            "L7 requires parsing the full HTTP request before routing — how does that affect sub-1ms latency requirements?",
+            "L4: forwards packets by IP/port in microseconds, supports UDP. L7: parses HTTP (milliseconds), TCP-only. Sub-1ms UDP → L4 is the only option."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for an L7 load balancer processing an HTTPS request:",
+            "items": [
+              { "id": "a", "text": "Client establishes TLS connection to the load balancer", "correctPos": 0 },
+              { "id": "b", "text": "Load balancer terminates TLS and decrypts the HTTP request", "correctPos": 1 },
+              { "id": "c", "text": "Load balancer inspects URL path and headers to determine routing rule", "correctPos": 2 },
+              { "id": "d", "text": "Load balancer forwards plaintext request to selected backend", "correctPos": 3 },
+              { "id": "e", "text": "Backend responds; load balancer returns response to client", "correctPos": 4 }
+            ],
+            "explanation": "TLS termination at the load balancer (step 2) is what makes L7 routing possible — you can't inspect HTTP headers without decrypting the TLS payload first. Backends receive plaintext HTTP, offloading TLS CPU cost from the application servers. This also means backends can operate without certificates, simplifying their configuration. The TLS re-encryption to the backend (if required for compliance) would happen between steps 3 and 4."
+          },
+          "hints": [
+            "What must happen before the load balancer can read the URL path to make a routing decision?",
+            "You can't route by URL path if the request is still encrypted — TLS termination must precede content inspection",
+            "TLS handshake → decrypt (terminate TLS) → inspect URL/headers → route to backend → return response. Decryption enables L7 routing."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each load balancing algorithm to its best use case:",
+            "pairs": [
+              { "left": "Round Robin", "right": "Equal-duration requests across homogeneous servers", "id": "rr" },
+              { "left": "Least Connections", "right": "Variable-duration requests — route to least-busy server", "id": "lc" },
+              { "left": "IP Hash", "right": "Session persistence when no cookie support is available", "id": "ih" },
+              { "left": "Weighted Round Robin", "right": "Heterogeneous servers with different capacity tiers", "id": "wr" }
+            ]
+          },
+          "hints": [
+            "Weighted Round Robin makes sense when some servers have 2x or 4x the resources of others — they should get proportionally more traffic",
+            "Least Connections outperforms Round Robin for long-lived requests (video transcoding, API calls with variable work) because it prevents busy servers from getting more",
+            "Round Robin: equal requests. Least Connections: variable work. IP Hash: soft session affinity. Weighted Round Robin: mixed capacity."
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "SSL/TLS",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "SSL/TLS is a cryptographic protocol that provides encrypted, authenticated communication over a network, ensuring data confidentiality and server identity verification.",
+        "core_concept": "TLS (Transport Layer Security, the successor to SSL) establishes trust through a certificate chain rooted at a trusted Certificate Authority (CA). The TLS handshake negotiates cipher suites, authenticates the server via its certificate, and derives session keys — all before any application data is sent. Key system design concerns include: TLS termination placement (at load balancer vs at service), certificate management and rotation, TLS 1.3 vs 1.2 handshake round-trip count, and mutual TLS (mTLS) for service-to-service authentication.",
+        "common_tradeoffs": [
+          "TLS termination at load balancer (plaintext backend traffic, simpler cert management) vs End-to-end TLS (encrypted backend traffic, compliance-friendly, complex)",
+          "TLS 1.3 (1 round-trip handshake, 0-RTT resumption) vs TLS 1.2 (2 round-trip handshake, higher connection latency)",
+          "Wildcard certificates (simple, all subdomains covered) vs Per-domain certificates (tighter security, more operational overhead)"
+        ],
+        "real_world_examples": [
+          "Let's Encrypt issues free TLS certificates to 300M+ domains with automated 90-day renewal via ACME protocol",
+          "Google's internal systems use mTLS for all service-to-service communication — every service has a cryptographic identity",
+          "Cloudflare terminates TLS at its 300+ edge locations, reducing TLS handshake latency for global users to <50ms"
+        ],
+        "related_topics": ["Load Balancer Types", "API Gateway", "DNS", "Service Mesh"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "🔒",
+              "scenario": "A user submits their credit card number to your checkout page over HTTP. A network attacker on the same Wi-Fi network intercepts the request and reads the plaintext card number. You need to prevent this.",
+              "hint": "Think about a protocol that encrypts HTTP traffic so intercepted packets are unreadable without the session key..."
+            },
+            "back": {
+              "term": "TLS (Transport Layer Security)",
+              "definition": "A cryptographic protocol that encrypts application data in transit and authenticates the server's identity via a certificate. HTTPS is HTTP over TLS — intercepted packets are ciphertext, unreadable without the session key.",
+              "example": "When you visit https://stripe.com, TLS encrypts your card number before it leaves your browser. An interceptor sees ~250 bytes of random ciphertext — mathematically infeasible to decrypt without the session key.",
+              "tags": ["tls", "ssl", "https", "encryption", "security"]
+            }
+          },
+          "hints": [
+            "HTTP sends data as plaintext — anyone on the same network can read it. What protocol wraps HTTP in encryption?",
+            "The browser needs to verify it's talking to the real server, not an impersonator — TLS handles both encryption and authentication",
+            "TLS: encrypts data in transit + verifies server identity via certificate. HTTPS = HTTP + TLS. Intercepted packets are unreadable ciphertext."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "A healthcare platform must ensure patient data is encrypted both in transit from clients to the load balancer AND between the load balancer and backend services, per HIPAA compliance requirements.",
+            "optionA": { "name": "TLS Termination at Load Balancer", "icon": "🔒→🔓", "desc": "TLS decrypted at LB; plaintext to backends" },
+            "optionB": { "name": "End-to-End TLS (TLS Passthrough)", "icon": "🔒→🔒", "desc": "TLS maintained from client to backend service" },
+            "correct": "B",
+            "explanation": "HIPAA requires PHI (Protected Health Information) to be encrypted in transit across all hops, including the internal network between the load balancer and backend servers. TLS termination at the load balancer decrypts patient data on the internal network, transmitting it as plaintext — a compliance violation. TLS passthrough (the load balancer forwards encrypted traffic to backends without decrypting) or re-encryption (LB terminates and re-encrypts to backends) both satisfy the end-to-end encryption requirement."
+          },
+          "hints": [
+            "HIPAA requires encryption in transit — does 'in transit' include the network segment between the load balancer and backends?",
+            "TLS termination at the LB means patient data travels as plaintext on your internal network — is that compliant?",
+            "End-to-end TLS: data remains encrypted from client to backend. LB termination leaves internal traffic unencrypted — fails HIPAA for PHI."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "A microservices platform needs to ensure that only authorized services can call each other — a compromised service should not be able to impersonate another service. Standard JWT auth relies on a shared secret.",
+            "optionA": { "name": "JWT Bearer Tokens", "icon": "🎫", "desc": "Services present signed JWTs to authenticate" },
+            "optionB": { "name": "Mutual TLS (mTLS)", "icon": "🤝", "desc": "Both sides present certificates for bidirectional auth" },
+            "correct": "B",
+            "explanation": "JWT tokens can be stolen and replayed — a compromised service can use any JWT it has observed. mTLS gives each service a unique private key stored only on that service's hardware; the certificate proves identity at the cryptographic layer without any secret that can be copied. Google's BeyondProd paper describes using mTLS with workload certificates so that every service call is authenticated at the transport layer — a stolen JWT from one service cannot impersonate another service's certificate."
+          },
+          "hints": [
+            "What happens if a compromised service steals a JWT token — can it use that token to impersonate another service?",
+            "mTLS uses private keys that never leave the originating service — there's no shared secret to steal",
+            "mTLS: cryptographic proof of identity at transport layer. JWTs are bearer tokens — stolen tokens enable impersonation. mTLS private keys cannot be copied."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for a TLS 1.3 handshake:",
+            "items": [
+              { "id": "a", "text": "Client sends ClientHello with supported cipher suites and key share", "correctPos": 0 },
+              { "id": "b", "text": "Server sends ServerHello, certificate, and its key share in one message", "correctPos": 1 },
+              { "id": "c", "text": "Both sides derive the same session keys using key shares (no key transmitted)", "correctPos": 2 },
+              { "id": "d", "text": "Client verifies server certificate against trusted CA chain", "correctPos": 3 },
+              { "id": "e", "text": "Client sends Finished message; encrypted application data begins", "correctPos": 4 }
+            ],
+            "explanation": "TLS 1.3 completes in 1 round-trip (vs 2 for TLS 1.2) because the client sends its key share speculatively in the first message. The server responds with everything needed to derive keys immediately. Certificate verification (step 4) uses the CA chain to ensure the server's certificate was signed by a trusted authority — preventing man-in-the-middle attacks with self-signed certificates."
+          },
+          "hints": [
+            "TLS 1.3's speed improvement comes from sending the key share in the first message — what makes this a 1-RTT handshake?",
+            "The client can send its key share immediately because TLS 1.3 mandates forward secrecy cipher suites — no need to wait for server's cipher choice",
+            "TLS 1.3: ClientHello+key share → ServerHello+cert+key share → derive keys → verify cert → Finished → encrypted data. Only 1 round-trip."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each TLS concept to its definition:",
+            "pairs": [
+              { "left": "Certificate Authority", "right": "Trusted third party that signs and vouches for certificates", "id": "ca" },
+              { "left": "SNI", "right": "Extension allowing one IP to serve multiple TLS certificates", "id": "sn" },
+              { "left": "HSTS", "right": "HTTP header forcing browsers to use HTTPS for future visits", "id": "hs" },
+              { "left": "Forward Secrecy", "right": "Session keys are ephemeral — past sessions can't be decrypted if private key is later stolen", "id": "fs" }
+            ]
+          },
+          "hints": [
+            "SNI (Server Name Indication) solves the problem of hosting multiple HTTPS sites on one IP — the client announces the hostname during the TLS handshake",
+            "HSTS prevents protocol downgrade attacks — a browser that has seen the HSTS header refuses to connect over plain HTTP ever again",
+            "CA: vouches for cert. SNI: multiple certs per IP. HSTS: enforce HTTPS. Forward Secrecy: ephemeral keys protect past sessions."
+          ]
+        }
+      ]
+    }
+  ]
+}

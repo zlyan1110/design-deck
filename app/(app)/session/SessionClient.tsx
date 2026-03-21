@@ -10,6 +10,7 @@ import ConceptCard from '@/components/session/ConceptCard'
 import BinaryDuel from '@/components/session/BinaryDuel'
 import Ordering from '@/components/session/Ordering'
 import Matching from '@/components/session/Matching'
+import MCQ from '@/components/session/MCQ'
 import SessionComplete from '@/components/session/SessionComplete'
 
 type Phase = 'loading' | 'question' | 'complete' | 'error'
@@ -106,6 +107,7 @@ export default function SessionClient() {
       case 'duel':     return <BinaryDuel {...props} />
       case 'ordering': return <Ordering {...props} />
       case 'matching': return <Matching {...props} />
+      case 'mcq':      return <MCQ {...props} />
       default:         return null
     }
   }

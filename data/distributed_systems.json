@@ -1,0 +1,944 @@
+{
+  "domain": "Distributed Systems",
+  "domain_slug": "distributed-systems",
+  "topics": [
+    {
+      "topic": "CAP Theorem",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "A fundamental theorem stating that a distributed system can provide at most two of three guarantees: Consistency (all nodes see the same data), Availability (every request receives a response), and Partition Tolerance (the system continues despite network failures).",
+        "core_concept": "Since network partitions are unavoidable in real distributed systems, engineers must choose between CP (consistency + partition tolerance) and AP (availability + partition tolerance) when a partition occurs. This is not a permanent architectural choice — systems like Cassandra allow tunable consistency per operation via quorum reads/writes. The real interview insight is explaining when you'd accept stale reads vs when you need strict consistency.",
+        "common_tradeoffs": [
+          "CP systems (HBase, ZooKeeper) vs AP systems (Cassandra, DynamoDB) — strong consistency during partitions vs always-available responses",
+          "Synchronous replication (consistent, +2-10ms latency) vs Asynchronous replication (lower latency, risk of stale reads)",
+          "Strong consistency (all nodes agree) vs Eventual consistency (nodes converge, accepts temporary divergence)"
+        ],
+        "real_world_examples": [
+          "HBase is CP — it stops accepting writes during a partition to prevent inconsistency",
+          "Cassandra is AP by default — it accepts writes to available nodes and reconciles conflicts using last-write-wins after the partition heals",
+          "DynamoDB offers tunable consistency — eventually consistent reads by default, but strongly consistent reads available at 2x read unit cost"
+        ],
+        "related_topics": ["PACELC Theorem", "Eventual Consistency", "Quorum Reads/Writes", "Replication"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "⚖️",
+              "scenario": "Your distributed database cluster serves 2M users. A network partition splits your nodes into two isolated groups. Group A has the latest writes; Group B is potentially stale. You must decide right now: do you serve requests from Group B with possibly stale data, or reject all requests until the partition heals?",
+              "hint": "Think about the fundamental limits of what any distributed system can promise when the network fails..."
+            },
+            "back": {
+              "term": "CAP Theorem",
+              "definition": "A distributed system can guarantee at most two of: Consistency (all nodes return the same data), Availability (every request gets a response), and Partition Tolerance (system works despite network failures). Since partitions always happen, you're really choosing C vs A.",
+              "example": "DynamoDB defaults to AP — it always returns a response, possibly stale. Opting into strongly consistent reads adds latency but ensures you get the latest committed value.",
+              "tags": ["distributed-systems", "consistency", "availability"]
+            }
+          },
+          "hints": [
+            "When a network splits a cluster, you have a choice about what to sacrifice — you can't have both perfect accuracy and guaranteed responses",
+            "The 'P' in CAP (Partition Tolerance) is non-negotiable in real networks — the real choice is between C and A",
+            "CAP Theorem: during a network partition, you must choose Consistency (return error/wait) or Availability (return possibly stale data)"
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You're designing a distributed bank account system processing 8,000 transactions/second across 3 data centers. Regulatory compliance requires that account balances are never incorrect — showing an $800 balance when it's actually $200 is not acceptable. A 30-second outage during a network partition is tolerable.",
+            "optionA": {"name": "CP Database (HBase-style)", "icon": "🔒", "desc": "Rejects writes during partitions"},
+            "optionB": {"name": "AP Database (Cassandra-style)", "icon": "🌊", "desc": "Accepts writes, reconciles later"},
+            "correct": "A",
+            "explanation": "For financial data, consistency is non-negotiable — an AP system could accept a withdrawal from both data centers during a partition, allowing overdrafts. CP systems block writes during partitions to prevent divergent states. At 8,000 TPS, both systems handle the load, but the 30-second outage tolerance makes CP viable. Serving stale balance data creates regulatory and financial liability that no SLA can justify."
+          },
+          "hints": [
+            "Think about what happens if a user withdraws money from both data centers simultaneously during the partition",
+            "Consider the business consequence of two regions independently accepting conflicting writes — money has real-world consequences",
+            "Banking requires CP — it's better to show a temporary error than to allow two conflicting transactions to both succeed"
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "senior",
+          "content": {
+            "scenario": "You're building a globally distributed social media 'likes' counter serving 500,000 write operations/second. Users accept seeing counts off by a few hundred. A network partition occurs between US-East and EU-West.",
+            "optionA": {"name": "AP System (CRDT counters)", "icon": "🌐", "desc": "Accept writes locally, reconcile after healing"},
+            "optionB": {"name": "CP System", "icon": "🔒", "desc": "Reject all writes until partition heals"},
+            "correct": "A",
+            "explanation": "Social counters are soft state — the business impact of showing 10,432 vs 10,435 likes is negligible. An AP system accepts local writes during partitions and uses CRDT counters to converge after healing. At 500K writes/second, a CP system requiring cross-region consensus would add 100-200ms of cross-ocean round-trip latency to every write — making the system unusable. The only exception would be if counts drive monetization (ad impressions), in which case you'd use AP with periodic reconciliation."
+          },
+          "hints": [
+            "Consider the user experience impact of wrong-by-a-few vs temporarily unavailable for social counters",
+            "At 500K writes/second across two continents, synchronous cross-region consensus adds ~150ms latency per write",
+            "AP with CRDT counters is correct here — social counters are eventually consistent by nature, and availability matters more than perfect accuracy"
+          ]
+        },
+        {
+          "question_type": "mcq",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You're designing a distributed configuration store for 50 microservices (like etcd or ZooKeeper). Services read config at startup and 2 operators update it occasionally. The store handles 500 reads/second and 20 writes/second. A network partition occurs.",
+            "options": [
+              {"id": "a", "text": "AP behavior — return potentially stale config to all services"},
+              {"id": "b", "text": "CP behavior — block reads/writes during partition, return error until quorum is restored"},
+              {"id": "c", "text": "Eventual consistency — accept all reads and writes with background reconciliation"},
+              {"id": "d", "text": "Buffer all writes in-memory and apply them after the partition heals"}
+            ],
+            "correctId": "b",
+            "explanation": "Configuration stores require CP behavior. If microservices receive different config values during a partition (e.g., different database credentials or feature flags), it can cause cascading failures across the entire system. ZooKeeper and etcd are intentionally CP — they reject operations during partitions rather than risk split-brain config divergence. At 50 readers and 2 writers, a brief config-read error is far better than half your services using stale database URLs or mismatched feature flags."
+          },
+          "hints": [
+            "Think about what happens if 25 services get one config version and 25 get another — especially for credentials or feature flags",
+            "Configuration is used to coordinate services — if config diverges, your entire service mesh could split into two inconsistent states",
+            "Config stores must be CP — ZooKeeper and etcd prioritize consistency precisely because config divergence causes system-wide failures"
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for how a CP distributed system handles a WRITE request during a network partition:",
+            "items": [
+              {"id": "a", "text": "Client sends write request to the leader node", "correctPos": 0},
+              {"id": "b", "text": "Leader attempts to replicate write to all follower nodes", "correctPos": 1},
+              {"id": "c", "text": "Partition detected — some followers are unreachable", "correctPos": 2},
+              {"id": "d", "text": "Leader rejects the write (cannot achieve quorum)", "correctPos": 3},
+              {"id": "e", "text": "Client receives an error response; partition heals later", "correctPos": 4}
+            ],
+            "explanation": "CP systems require a quorum (majority) of nodes to acknowledge a write before confirming success. When a partition prevents reaching quorum, the leader rejects the write rather than risk inconsistency. This is unlike AP systems, which accept writes locally and sync later. The surprising step is that the error comes from the leader's decision — not from a network timeout at the client."
+          },
+          "hints": [
+            "The leader must know it can reach a quorum of followers before committing a write",
+            "The key insight is at step 4 — why does the leader choose to REJECT rather than accept locally?",
+            "CP means: leader tries to replicate → detects partition → can't reach quorum → rejects write → client gets error. Consistency over availability."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each distributed database to its CAP category:",
+            "pairs": [
+              {"left": "HBase", "right": "CP — halts writes during partition to preserve consistency", "id": "hb"},
+              {"left": "Cassandra", "right": "AP — always available, uses last-write-wins reconciliation", "id": "ca"},
+              {"left": "ZooKeeper", "right": "CP — used for coordination, rejects ops below quorum", "id": "zk"},
+              {"left": "DynamoDB", "right": "AP default — tunable consistency per request", "id": "dy"}
+            ],
+            "explanation": "HBase and ZooKeeper are CP systems used where correctness is critical (HDFS metadata, service coordination). Cassandra and DynamoDB are AP by default, prioritizing write availability for high-throughput use cases. DynamoDB is unique in offering per-request consistency tuning, making it versatile for mixed workloads — but you pay 2x read units for strongly consistent reads."
+          },
+          "hints": [
+            "Start with ZooKeeper — it's famously used for distributed coordination where split-brain is catastrophic",
+            "Think about which databases you'd trust with financial data vs which you'd use for user activity logs",
+            "ZooKeeper/HBase = CP (correctness-critical); Cassandra/DynamoDB = AP default (high write throughput, tolerable staleness)"
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "Consistent Hashing",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "A distributed hashing technique that minimizes data redistribution when nodes are added or removed by mapping both nodes and keys to the same circular hash ring.",
+        "core_concept": "In traditional modulo hashing, adding or removing a node requires remapping nearly all keys. Consistent hashing uses a virtual ring (0 to 2^32-1), placing both nodes and keys via hash functions. Each key maps to the nearest clockwise node. Adding a node only shifts ~K/N keys (K=total keys, N=node count), enabling smooth scaling. Virtual nodes (vnodes) improve load distribution by assigning multiple ring positions per physical node.",
+        "common_tradeoffs": [
+          "Single token per node (simpler) vs Virtual nodes/vnodes (better load distribution, more complex)",
+          "Consistent hashing (minimal remapping on topology change) vs Range-based sharding (easier range queries, full remapping on topology change)",
+          "Small cluster with few tokens (fast ring scan) vs Large cluster with many vnodes (better distribution, larger ring metadata)"
+        ],
+        "real_world_examples": [
+          "Amazon DynamoDB uses consistent hashing with virtual nodes to distribute data across its storage nodes",
+          "Apache Cassandra assigns each node 256 virtual tokens on a consistent hashing ring by default",
+          "Memcached client libraries (like ketama) use consistent hashing to route cache requests to the correct server"
+        ],
+        "related_topics": ["Database Sharding", "Load Balancing", "Cache Distribution", "CAP Theorem"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "🔄",
+              "scenario": "You have a 5-server cache cluster using modulo hashing (key % 5). One server crashes, reducing the divisor to 4. Suddenly, almost every cached key maps to a different server — your cache hit rate drops from 95% to near 0%, flooding the origin database.",
+              "hint": "Think about a hashing scheme where adding or removing a node only affects the keys that were on that node..."
+            },
+            "back": {
+              "term": "Consistent Hashing",
+              "definition": "A hashing strategy that maps both keys and nodes onto a virtual ring, so when a node is added or removed, only ~1/N of keys need to be redistributed instead of nearly all keys with modulo hashing.",
+              "example": "Cassandra uses a consistent hashing ring where each node owns a token range. When a node is added, it only takes over the range from its neighbor — leaving all other nodes' key assignments unchanged.",
+              "tags": ["distributed-systems", "hashing", "partitioning"]
+            }
+          },
+          "hints": [
+            "Modulo hashing changes almost every mapping when node count changes — what scheme keeps most mappings stable?",
+            "Imagine mapping both servers and cache keys to positions on a circular number line — a key always routes to the nearest server clockwise",
+            "Consistent hashing: nodes and keys share a ring. Only keys between the old and new node's positions need remapping when topology changes."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You're distributing a 2TB dataset across 10 cache nodes using consistent hashing. You notice 3 nodes are handling 60% of traffic while others sit idle. All physical machines have identical specs.",
+            "optionA": {"name": "Single Token per Node", "icon": "🎯", "desc": "One ring position per physical node"},
+            "optionB": {"name": "Virtual Nodes (vnodes)", "icon": "🔀", "desc": "150 ring positions per physical node"},
+            "correct": "B",
+            "explanation": "Single-token consistent hashing suffers from uneven load because hash functions don't guarantee uniform spacing of 10 nodes on a 2^32 ring. Virtual nodes assign each physical node 150 positions on the ring, effectively averaging out the uneven spacing. With 1,500 total tokens (150×10 nodes), statistical variance in load distribution drops from ±30% to under ±5%. Cassandra uses 256 vnodes per node by default for exactly this reason."
+          },
+          "hints": [
+            "With only 10 nodes, hash function randomness can create unequal ring segments — some nodes own large chunks, others tiny slices",
+            "Adding more tokens per physical node increases the number of ring segments, reducing the impact of any single unlucky hash placement",
+            "Virtual nodes fix uneven distribution: 150 tokens per node means each physical node owns 150 small, scattered ring segments, averaging out to equal load"
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "senior",
+          "content": {
+            "scenario": "You're adding a new cache node to a 20-node consistent hashing cluster storing 500GB of cached data. The new node will take ownership of ~24GB of keys from its neighbor. You need to minimize cache miss spikes during the transition.",
+            "optionA": {"name": "Immediate Cutover", "icon": "⚡", "desc": "Add node and instantly start serving traffic"},
+            "optionB": {"name": "Pre-warm First", "icon": "🔥", "desc": "Migrate key range from neighbor before routing traffic"},
+            "correct": "B",
+            "explanation": "When the new node joins and takes over 24GB of keys, if traffic is immediately routed to it, all 24GB of cache misses hit the origin database simultaneously — a thundering herd. Pre-warming transfers the relevant key range from the previous owner and loads it before accepting live traffic, keeping cache hit rates stable. Redis Cluster uses a slot migration protocol for this reason, marking slots as MIGRATING/IMPORTING and forwarding requests during the transition."
+          },
+          "hints": [
+            "When the new node joins, it takes over a key range from its neighbor — what happens to those keys on day one if the new node is empty?",
+            "The new node starts with 0 cached items. If 24GB of cache suddenly routes to an empty node, where do all those cache misses go?",
+            "Pre-warming transfers data from the previous owner before the node goes live — avoiding a thundering herd of database queries from sudden cache misses"
+          ]
+        },
+        {
+          "question_type": "mcq",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You're designing a distributed cache with 8 nodes using consistent hashing. Analysis shows 40% of all requests go to 3 'hot' keys (viral content). The 3 hot keys always map to the same nodes. Which approach best prevents these hotspots?",
+            "options": [
+              {"id": "a", "text": "Add more nodes to increase ring capacity and reduce per-node load"},
+              {"id": "b", "text": "Use virtual nodes with 200 tokens per node to redistribute the hot keys"},
+              {"id": "c", "text": "Append a random suffix (1-10) to hot keys and merge results at read time"},
+              {"id": "d", "text": "Switch to modulo-based sharding specifically for the 3 hot keys"}
+            ],
+            "correctId": "c",
+            "explanation": "Hot keys are a problem unique to the specific keys themselves — not to ring distribution. Adding nodes or vnodes distributes all keys better, but a single hot key still maps to exactly one node regardless of ring size. Key splitting (appending suffixes like key:1, key:2, ..., key:10) distributes 40% of traffic across 10 nodes instead of 1, reducing peak load from 40% to 4% per node. The client reads from a randomly chosen shard and aggregates writes to all shards. This is how Twitter handles celebrity tweet caches."
+          },
+          "hints": [
+            "The problem isn't how keys are distributed across the ring — it's that 3 keys get 40% of traffic and always land on the same node",
+            "Virtual nodes help distribute load across many different keys, but if 3 specific keys get 40% of traffic, vnodes can't help",
+            "Key splitting: store hot_key:1 through hot_key:10 on different nodes. Each write goes to all shards; reads pick a random shard. 40% load → 4% per node."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for how consistent hashing routes a GET request (e.g., GET user:12345) in a distributed cache:",
+            "items": [
+              {"id": "a", "text": "Compute hash of the key: hash('user:12345') = 2,847,291,033", "correctPos": 0},
+              {"id": "b", "text": "Locate the hash value's position on the virtual ring", "correctPos": 1},
+              {"id": "c", "text": "Walk clockwise along the ring to find the first node token", "correctPos": 2},
+              {"id": "d", "text": "Route request to that token's physical server", "correctPos": 3},
+              {"id": "e", "text": "Return cache hit, or fetch from DB and populate cache on miss", "correctPos": 4}
+            ],
+            "explanation": "Consistent hashing lookup is a three-step find: hash the key → locate on ring → walk clockwise to nearest node. The walk is O(log N) with a sorted token array using binary search. The critical insight is step 3 — you always go clockwise, which makes the algorithm deterministic and reproducible across all clients without coordination."
+          },
+          "hints": [
+            "The first step must be computing the hash — you can't locate anything on the ring without a position",
+            "After computing the hash, you need to find which server 'owns' that position on the ring",
+            "Hash → locate on ring → clockwise walk to nearest node → route to server → handle hit/miss. Clockwise is the convention that makes it deterministic."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each consistent hashing term to its definition:",
+            "pairs": [
+              {"left": "Virtual Ring", "right": "Hash space 0 to 2^32 mapped as a circle", "id": "vr"},
+              {"left": "Token", "right": "A single assigned position on the hash ring", "id": "tk"},
+              {"left": "Vnode", "right": "Multiple ring positions assigned to one physical server", "id": "vn"},
+              {"left": "Replication Factor", "right": "Number of clockwise nodes that each key is written to", "id": "rf"}
+            ],
+            "explanation": "These four concepts build on each other: the virtual ring is the address space, tokens are node positions within it, vnodes give each physical server multiple tokens for load balance, and replication factor determines how many sequential clockwise nodes each key is written to for fault tolerance. Cassandra uses all four: a 2^64 ring, 256 vnodes per node, and configurable replication factor (typically 3)."
+          },
+          "hints": [
+            "Start with 'Token' — it's the most basic concept (a node's spot on the ring)",
+            "Virtual Ring and Replication Factor are different in scope — one is the address space, one is how many copies of data exist",
+            "Ring = circular address space; Token = single ring position; Vnode = multiple positions per server; Replication Factor = how many nodes hold each key"
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "Consensus Algorithms",
+      "difficulty_level": "advanced",
+      "knowledge_brief": {
+        "definition": "Protocols that enable distributed nodes to agree on a single value or sequence of values despite network failures and node crashes.",
+        "core_concept": "Consensus is needed whenever multiple nodes must agree on shared state (e.g., who the leader is, what the next log entry is). Raft divides this into leader election, log replication, and safety — making it more understandable than Paxos. The core guarantee: a majority quorum (N/2 + 1 nodes) must agree before a value is committed, ensuring any two quorums overlap and share the latest committed value. In FAANG interviews, the key is knowing when to USE consensus (not implement it) — etcd and ZooKeeper handle consensus so your services don't have to.",
+        "common_tradeoffs": [
+          "Raft (understandable, log-based, easier to implement) vs Paxos (proven but complex, often requires multi-Paxos in practice)",
+          "Strong leader (Raft — all writes through leader, simpler) vs Multi-Paxos (any node can propose, more complex conflict resolution)",
+          "3-node cluster (lower write latency, tolerates 1 failure) vs 5-node cluster (tolerates 2 failures, higher write latency)"
+        ],
+        "real_world_examples": [
+          "etcd (used by Kubernetes) uses Raft for distributed consensus on all cluster state",
+          "CockroachDB uses Raft consensus per-range to achieve geo-distributed ACID transactions",
+          "Apache ZooKeeper uses ZAB (ZooKeeper Atomic Broadcast), a Paxos variant, for distributed coordination"
+        ],
+        "related_topics": ["Leader Election", "Distributed Locking", "CAP Theorem", "etcd/ZooKeeper"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "🗳️",
+              "scenario": "You have 5 database replicas and need to ensure all write operations are applied in the same order on every replica. Even if two replicas crash or become unreachable, the surviving three must agree on a consistent sequence of operations without any human intervention.",
+              "hint": "Think about how an election works — majority rules, and the winner coordinates everything..."
+            },
+            "back": {
+              "term": "Consensus Algorithm (Raft)",
+              "definition": "A protocol enabling distributed nodes to agree on a sequence of values despite failures, by requiring a majority quorum (N/2+1) to acknowledge each operation before committing it.",
+              "example": "Kubernetes stores all cluster state in etcd, which uses Raft. When you run `kubectl apply`, etcd requires 3 of 5 nodes to acknowledge the write before confirming success — ensuring your deployment config survives node failures.",
+              "tags": ["distributed-systems", "consistency", "replication"]
+            }
+          },
+          "hints": [
+            "You need a way for nodes to vote on what the 'correct' next operation is, even when some are offline",
+            "If a majority of nodes agree, any future majority must include at least one node from the first group — they share the agreed value",
+            "Raft consensus: elect a leader, leader proposes writes, majority must ACK before commit. Quorum overlap guarantees no two conflicting values can ever both be committed."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You're choosing a consensus system for your microservice configuration store. Your team has 10 engineers, and the store handles 500 reads/second and 20 writes/second. You need something the team can operate and debug in production.",
+            "optionA": {"name": "Implement Paxos from scratch", "icon": "📜", "desc": "Custom consensus built by your team"},
+            "optionB": {"name": "Use etcd (Raft-based)", "icon": "🔑", "desc": "Battle-tested consensus as a managed service"},
+            "correct": "B",
+            "explanation": "Paxos is notoriously difficult to implement correctly — even Google's Chubby paper acknowledges that Paxos is hard to operationalize. At 500 reads/20 writes per second, etcd handles this trivially (benchmarks show 10,000+ writes/second). etcd is battle-tested by Kubernetes at scale, has client libraries for every major language, and provides a familiar key-value API. Implementing Paxos introduces risk of subtle correctness bugs that could cause data loss or split-brain — the opposite of what a consensus system should prevent."
+          },
+          "hints": [
+            "Consider what consensus algorithms are most known for — correctness is table stakes; the question is operability",
+            "Paxos is known to be notoriously hard to implement correctly even for expert distributed systems engineers",
+            "Use etcd: building consensus from scratch is high-risk, and 500 reads/20 writes is far below etcd's capacity. Raft's understandability makes etcd debuggable in production."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "senior",
+          "content": {
+            "scenario": "Your Raft cluster currently has 5 nodes in one region with 15ms write latency. You want to expand to 3 geographic regions for disaster recovery. You need to tolerate any single full region failure while maintaining linearizable writes.",
+            "optionA": {"name": "3-node cluster (1 per region)", "icon": "🌍", "desc": "One Raft node per region"},
+            "optionB": {"name": "5-node cluster (distributed across 3 regions)", "icon": "🌐", "desc": "2-2-1 distribution across three regions"},
+            "correct": "B",
+            "explanation": "A 3-node cluster requires quorum of 2. If any single region fails, only 1 node survives — below the quorum of 2, so the cluster is unavailable. A 5-node cluster with 2-2-1 distribution requires quorum of 3: any single region failure leaves 3 or 4 nodes surviving, which meets the quorum requirement. Write latency will increase to ~50-100ms due to cross-region round trips, but for configuration data that rarely changes, this is acceptable for the gained fault tolerance."
+          },
+          "hints": [
+            "Calculate quorum: for N nodes, you need N/2+1. What happens to quorum when a whole region (and all its nodes) fails?",
+            "A 3-node cluster with 1 node per region: any single region failure leaves exactly 1 node, which can't form a quorum of 2",
+            "5-node cluster (quorum=3): any single region failure leaves 3+ nodes surviving. 3-node cluster (quorum=2): one region failure = 1 surviving node = cluster unavailable."
+          ]
+        },
+        {
+          "question_type": "mcq",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "A Raft leader receives a write request. Three of five cluster nodes are healthy (nodes 1, 2, 3). Nodes 4 and 5 are partitioned away. The leader is node 1. At what point does the leader safely respond 'write committed' to the client?",
+            "options": [
+              {"id": "a", "text": "After writing to its own local log only"},
+              {"id": "b", "text": "After receiving ACK from any 2 of the 4 other nodes"},
+              {"id": "c", "text": "After receiving ACK from at least 2 other nodes (leader + 2 followers = majority of 5)"},
+              {"id": "d", "text": "After all 3 currently healthy nodes have acknowledged the write"}
+            ],
+            "correctId": "c",
+            "explanation": "Raft requires a majority (N/2+1 = 3 of 5) to commit. The leader counts itself as 1 vote, so it needs ACKs from 2 more nodes to reach the 3-node quorum. Option b is wrong: 'any 2 of 4 others' without counting the leader gives only 2 total, which is less than quorum. Option d is overly conservative and would fail if node 3 has a brief delay. The leader's own log write counts toward quorum in Raft."
+          },
+          "hints": [
+            "In Raft, how many nodes need to agree for a 5-node cluster? N/2+1 = 3 nodes total",
+            "The leader itself counts as one of the agreeing nodes — it already wrote to its own log",
+            "Quorum = 3. Leader counts as 1. So the leader needs exactly 2 ACKs from followers (1+2=3=majority). No need to wait for all healthy nodes."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for how Raft handles a WRITE request from a client:",
+            "items": [
+              {"id": "a", "text": "Client sends write to the Raft leader", "correctPos": 0},
+              {"id": "b", "text": "Leader appends entry to its local log (uncommitted)", "correctPos": 1},
+              {"id": "c", "text": "Leader sends AppendEntries RPC to all followers", "correctPos": 2},
+              {"id": "d", "text": "Majority of nodes acknowledge the log entry", "correctPos": 3},
+              {"id": "e", "text": "Leader commits entry and responds success to client", "correctPos": 4}
+            ],
+            "explanation": "Raft's write path is append-then-replicate-then-commit. The entry is written to the leader's log BEFORE replication, allowing recovery if the leader crashes mid-replication. The leader commits only after majority ACK. The surprising detail: followers only apply the commit when told by the leader in the NEXT AppendEntries RPC — this two-phase approach (append → commit) gives Raft its safety guarantees."
+          },
+          "hints": [
+            "The leader must write to its own log before sending to followers — think about what happens if it crashes after sending RPCs but before logging",
+            "What's the trigger for the leader to commit? It must wait for a specific number of followers to respond",
+            "Append locally → replicate via AppendEntries → wait for majority ACK → commit → respond to client. Append-before-replicate is critical for crash recovery."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each Raft component to its role:",
+            "pairs": [
+              {"left": "Leader", "right": "Handles all client writes; replicates log to followers", "id": "le"},
+              {"left": "Follower", "right": "Accepts log entries from leader; votes in elections", "id": "fo"},
+              {"left": "Candidate", "right": "Requests votes from peers to become the new leader", "id": "ca"},
+              {"left": "Term", "right": "Logical clock identifying each election epoch", "id": "te"}
+            ],
+            "explanation": "Raft nodes cycle through three states: Follower (default), Candidate (during election), and Leader (after winning). Terms are Raft's logical clock — any message from a higher term invalidates the sender as leader or candidate. This term mechanism prevents old leaders from causing split-brain after a network partition heals."
+          },
+          "hints": [
+            "Start with Leader — it's the most active role (handles all writes and replication)",
+            "Think about what happens between elections — there must be a transitional state before a node becomes leader",
+            "Leader = write handler; Follower = passive replicant; Candidate = election participant; Term = logical time unit for leadership epochs"
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "Leader Election",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "The process by which distributed nodes autonomously elect a single coordinator node responsible for making decisions and coordinating work among peers.",
+        "core_concept": "Leader election solves the coordination problem: without a single leader, concurrent writes can conflict and work can be duplicated. The key challenges are detecting when the current leader has failed (heartbeat timeouts), preventing split-brain (two nodes both believing they're leader), and ensuring liveness (the system eventually elects a new leader). Modern systems use consensus-backed election (Raft/ZooKeeper) rather than ad-hoc algorithms to get these guarantees without subtle split-brain bugs.",
+        "common_tradeoffs": [
+          "Heartbeat-based detection (fast, but risk of false positives from network hiccups) vs Lease-based detection (stable, but requires synchronized clocks)",
+          "Consensus-backed election (ZooKeeper/etcd — safe, no split-brain) vs Custom election algorithm (faster, but prone to subtle split-brain bugs)",
+          "Short election timeout (fast recovery, more spurious elections) vs Long timeout (fewer false elections, slower failover)"
+        ],
+        "real_world_examples": [
+          "Kafka uses ZooKeeper (pre-3.x) or KRaft (3.x) for broker leader election per partition",
+          "Elasticsearch uses a custom Zen Discovery protocol for cluster leader election among master-eligible nodes",
+          "MySQL Group Replication uses a Paxos-based protocol to elect a primary node for writes"
+        ],
+        "related_topics": ["Consensus Algorithms", "Distributed Locking", "CAP Theorem", "Split-Brain Prevention"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "👑",
+              "scenario": "Your distributed database cluster has 5 nodes. The primary node crashes at 2 AM. All 4 remaining nodes detect the failure simultaneously and need to decide who becomes the new primary — but they must agree on exactly ONE node, otherwise two nodes might both accept writes and create conflicting data.",
+              "hint": "Think about how you ensure only one node wins the 'election' when multiple nodes compete simultaneously..."
+            },
+            "back": {
+              "term": "Leader Election",
+              "definition": "A distributed coordination mechanism where nodes autonomously select a single leader through voting, ensuring exactly one node holds authority at any time to prevent conflicting decisions.",
+              "example": "Kafka uses ZooKeeper for partition leader election. When a partition leader broker fails, ZooKeeper coordinates a new election among the partition's replicas — only the replica with the most up-to-date log offset can win.",
+              "tags": ["distributed-systems", "coordination", "fault-tolerance"]
+            }
+          },
+          "hints": [
+            "You need a way for distributed nodes to vote, where the result is binding and one winner is guaranteed",
+            "Think about quorum — if a majority agrees on one candidate, no other candidate can also receive a majority",
+            "Leader election uses voting + quorum: a node becomes leader only after receiving votes from the majority. Since two candidates can't both win a majority, split-brain is prevented."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You're implementing failure detection for a leader election system in a 10-node cluster. The network has occasional 200ms latency spikes. You need fast failover — target: leader failure detected within 3 seconds.",
+            "optionA": {"name": "Fixed Heartbeat Timeout", "icon": "⏱️", "desc": "3-second timeout; no heartbeat = dead"},
+            "optionB": {"name": "Phi Accrual Failure Detector", "icon": "📊", "desc": "Adaptive threshold based on heartbeat history"},
+            "correct": "B",
+            "explanation": "A fixed 3-second timeout triggers false elections whenever the network has a 200ms+ spike. With 10 nodes, occasional spikes will cause frequent false positives and unnecessary elections. The Phi Accrual Failure Detector (used by Akka and Cassandra) computes the probability that a node is dead based on the statistical distribution of previous heartbeat intervals. If heartbeats normally arrive every 100ms ± 20ms, a 200ms gap is suspicious but not yet a failure — threshold is only crossed for genuine outages. Akka sets phi threshold at 10, yielding approximately 1 false positive per month."
+          },
+          "hints": [
+            "A fixed timeout equal to the worst-case latency spike will fire every time the network has a bad day",
+            "What if the detector knew the 'normal' heartbeat arrival pattern and could distinguish 'a bit late' vs 'probably dead'?",
+            "Phi Accrual Failure Detector adapts to network conditions by modeling heartbeat timing statistically — raising the failure threshold during high-latency periods to avoid false elections"
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "senior",
+          "content": {
+            "scenario": "After a 10-minute network partition heals, you discover two nodes both believed they were the leader (split-brain). Both accepted writes during the partition. You need to restore a consistent state.",
+            "optionA": {"name": "Last-Write-Wins Merge", "icon": "🕐", "desc": "Keep the write with the later timestamp"},
+            "optionB": {"name": "Discard Minority Leader Writes", "icon": "🗑️", "desc": "Keep only the majority-partition leader's log"},
+            "correct": "B",
+            "explanation": "Last-write-wins silently loses writes and relies on perfectly synchronized clocks — NTP has ±1ms drift, which is larger than the difference between concurrent writes. Proper split-brain resolution for a consensus-backed system discards the minority partition's writes: the minority leader was operating without a quorum (below N/2+1), so its writes were invalid by the protocol's own rules. This is why etcd and ZooKeeper reject writes when below quorum — there should be no minority-leader writes to reconcile. If your system has a minority leader, the consensus layer has a bug."
+          },
+          "hints": [
+            "If both leaders accepted writes to the same key with timestamps, what guarantees do you have about those timestamps in a distributed system?",
+            "A properly designed consensus system should never have two leaders simultaneously — if it happened, why might one side's writes be considered invalid?",
+            "In Raft/ZooKeeper, writes without quorum are illegal — the minority leader shouldn't have accepted writes. Discard minority writes; properly designed systems prevent this with lease checks."
+          ]
+        },
+        {
+          "question_type": "mcq",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You're building leader election for a 5-node payment processing cluster. The current leader crashes. You need to elect a new leader that has the most up-to-date transaction log to avoid missing or replaying transactions. Which property is most critical when selecting the new leader?",
+            "options": [
+              {"id": "a", "text": "Elect the node with the lowest network latency to the other nodes"},
+              {"id": "b", "text": "Elect the node with the highest log index (most up-to-date transaction log)"},
+              {"id": "c", "text": "Elect the node that responds first to the election request"},
+              {"id": "d", "text": "Elect the node with the most available disk space"}
+            ],
+            "correctId": "b",
+            "explanation": "Payment processing requires the new leader to have all committed transactions to avoid gaps or double-processing. Raft explicitly prevents a node from becoming leader if its log is behind any voter's log — the RequestVote RPC includes the candidate's last log index and term, and followers reject candidates with older logs. The fastest-responding node (option c) might be missing 50 transactions. Latency (a) and disk space (d) are irrelevant to log completeness. Kafka similarly restricts partition leader election to ISR (In-Sync Replicas) for this reason."
+          },
+          "hints": [
+            "Think about what would happen if the new leader was missing the last 50 transactions — those payments would be processed twice or lost",
+            "The new leader will receive all future writes — it must know all past committed writes to maintain consistency",
+            "Elect the node with the highest log index: Raft enforces this in RequestVote — followers reject candidates whose logs are behind their own. No committed transaction can ever be lost."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for a Raft leader election after the current leader fails:",
+            "items": [
+              {"id": "a", "text": "Follower's election timer expires (no heartbeat received in time)", "correctPos": 0},
+              {"id": "b", "text": "Node transitions to Candidate and increments its term number", "correctPos": 1},
+              {"id": "c", "text": "Candidate sends RequestVote RPC to all other nodes", "correctPos": 2},
+              {"id": "d", "text": "Candidate receives votes from a majority of nodes", "correctPos": 3},
+              {"id": "e", "text": "Node becomes Leader and immediately sends heartbeats to all followers", "correctPos": 4}
+            ],
+            "explanation": "Raft election starts with a randomized timer expiry (150-300ms) to prevent all nodes from starting elections simultaneously. The key insight is step b: incrementing the term before requesting votes invalidates the old leader's authority. The immediate heartbeat at step e is critical — without it, other nodes with expired timers would start competing elections, causing repeated split votes."
+          },
+          "hints": [
+            "The election process starts with a timer — what event triggers a node to suspect the leader is dead?",
+            "Before asking for votes, a node must declare itself a candidate for a new term — this invalidates old leaders",
+            "Timer expires → become Candidate (increment term) → request votes → win majority → send heartbeats immediately to prevent others from also starting elections"
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each leader election concept to its definition:",
+            "pairs": [
+              {"left": "Election Timeout", "right": "Randomized timer whose expiry triggers a new election", "id": "et"},
+              {"left": "Split Vote", "right": "No candidate wins majority; election restarts", "id": "sv"},
+              {"left": "Lease", "right": "Time-bounded guarantee of leadership without re-election", "id": "ls"},
+              {"left": "Term", "right": "Monotonically increasing counter identifying a leadership period", "id": "te"}
+            ],
+            "explanation": "These four concepts address the main problems in leader election: detecting failure (election timeout), handling ties (split vote → randomized retry), maintaining efficiency (lease avoids unnecessary re-elections), and identifying validity (term prevents old leaders from interfering after recovery). Randomized timeouts are the key to avoiding split votes — if each node waits a different random duration, one will reliably win before others even start."
+          },
+          "hints": [
+            "Start with Term — it's the fundamental unit of time in leader election systems",
+            "Election Timeout and Split Vote are related — what happens when the timeout mechanism doesn't produce a clear winner?",
+            "Term = logical clock; Election Timeout = failure detection trigger; Split Vote = no-winner scenario; Lease = pre-granted leadership window to reduce election frequency"
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "Distributed Locking",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "A coordination mechanism that ensures mutual exclusion across multiple distributed processes by granting exclusive access to a shared resource to only one process at a time.",
+        "core_concept": "Distributed locks solve the problem when multiple servers need exclusive access to a shared resource (e.g., inventory record, payment job). The critical challenge is handling lock holder failures — if a server crashes while holding a lock, the lock must eventually be released via TTL-based expiry. The subtle pitfall is 'lock expiry while still processing': a server acquires a lock, has a GC pause longer than the TTL, the lock expires and is re-acquired by another server, then the original server resumes thinking it still holds the lock. Fencing tokens (monotonically increasing numbers) solve this by having the downstream system reject stale lock holders.",
+        "common_tradeoffs": [
+          "Short TTL (fast recovery from holder failure) vs Long TTL (tolerates GC pauses and slow processes)",
+          "Optimistic locking (compare-and-swap, no blocking) vs Pessimistic locking (exclusive hold, blocks all others)",
+          "Redis Redlock (distributed but relies on timing) vs etcd/ZooKeeper locks (consensus-backed, stronger correctness guarantees)"
+        ],
+        "real_world_examples": [
+          "Airbnb uses distributed locks in Redis to prevent double-booking when the same property is purchased concurrently",
+          "Stripe uses Redis-based locks with idempotency keys to prevent duplicate payment charges",
+          "Many payment processors use distributed locks with fencing tokens to prevent duplicate transactions across retries"
+        ],
+        "related_topics": ["Consensus Algorithms", "Idempotency", "Leader Election", "Optimistic Concurrency Control"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "🔒",
+              "scenario": "Your e-commerce site runs 50 application servers. When 100 users simultaneously try to buy the last item in inventory, all 50 servers check the database and see 'quantity: 1', then all try to complete the purchase. Without coordination, all 100 orders succeed but you have negative inventory.",
+              "hint": "Think about a mechanism that ensures only one process can enter a critical section at a time, even across different servers..."
+            },
+            "back": {
+              "term": "Distributed Lock",
+              "definition": "A coordination primitive that ensures only one process across a distributed system can hold exclusive access to a resource at a time, using a shared external store (Redis or ZooKeeper) as the authority.",
+              "example": "Airbnb prevents double-booking by acquiring a Redis lock on a property's date range before processing a reservation. The lock has a 30-second TTL — if the booking server crashes, the lock auto-expires and the next request can proceed.",
+              "tags": ["distributed-systems", "concurrency", "coordination"]
+            }
+          },
+          "hints": [
+            "Each server needs to 'check and reserve' atomically — what mechanism prevents two servers from both seeing 'available' and both proceeding?",
+            "You need a single source of truth that all 50 servers consult before taking action — and only the first one should succeed",
+            "Distributed lock: stored in Redis/ZooKeeper with a TTL. SET IF NOT EXISTS atomically — only one server can set it; others see it's already held and wait or retry."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You're implementing a distributed lock in Redis for processing payment orders. A server acquires a lock with a 10-second TTL and starts processing. Due to a JVM garbage collection pause, processing takes 15 seconds. Another server re-acquires the lock at second 10. Both servers now believe they hold the lock.",
+            "optionA": {"name": "Lock TTL Heartbeat", "icon": "💓", "desc": "Extend lock TTL periodically while processing"},
+            "optionB": {"name": "Fencing Token", "icon": "🎫", "desc": "Monotonically increasing version number on each lock grant"},
+            "correct": "B",
+            "explanation": "Lock heartbeats solve the common case but fail for stop-the-world events like GC pauses — the server can't refresh the lock while paused. Fencing tokens are more robust: when a lock is acquired, the server receives a monotonically increasing token (e.g., version 42). The downstream system rejects any write from a server presenting a token lower than the highest it has seen. When the GC-paused server resumes with token 42 and finds the database already processed token 43, it knows its lock was superseded and aborts. This is Martin Kleppmann's recommended approach for truly safe distributed locks."
+          },
+          "hints": [
+            "Lock heartbeats assume the server can still send network requests — what happens during a full JVM stop-the-world GC pause?",
+            "Even if you can't prevent two servers from thinking they hold the lock, how could you prevent the downstream system from accepting both writes?",
+            "Fencing tokens: lock acquirer gets an incrementing token. Downstream services reject writes with stale token numbers — even if the old lock holder resumes, its token is outdated."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "senior",
+          "content": {
+            "scenario": "You need distributed locking for a critical payment service processing 10,000 transactions/second. The team prioritizes absolute correctness over marginal performance gains and cannot tolerate any duplicate charges.",
+            "optionA": {"name": "Redis Redlock (3 Redis nodes)", "icon": "🔴", "desc": "Distributed lock across 3 independent Redis instances"},
+            "optionB": {"name": "etcd distributed lock (Raft-backed)", "icon": "🔵", "desc": "Consensus-backed lock with linearizable guarantees"},
+            "correct": "B",
+            "explanation": "Martin Kleppmann's critique of Redlock identifies that it relies on timing assumptions — under adverse conditions (NTP clock adjustments, GC pauses), two clients can simultaneously hold the lock. Redis replication is asynchronous, so if a Redis master crashes after granting a lock but before replicating, the replica becomes master without knowledge of the lock. etcd uses Raft consensus for lock operations, providing linearizable guarantees independent of clock synchronization. For payment processing where double-execution means duplicate charges, etcd's slightly higher latency (5-10ms vs 2-3ms for Redis) is the correct tradeoff."
+          },
+          "hints": [
+            "Redis Redlock was criticized by a distributed systems expert — what was the fundamental concern with its timing assumptions?",
+            "Redis replication is asynchronous — what could happen if the Redis master crashes after granting a lock but before replicating to replicas?",
+            "etcd uses Raft consensus (synchronous replication, linearizable reads) — no timing assumptions. Redis Redlock can fail under NTP clock adjustments. For payments, use etcd."
+          ]
+        },
+        {
+          "question_type": "mcq",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You're implementing a distributed lock in Redis. Which implementation correctly prevents both deadlocks AND avoids accidentally releasing another server's lock during the release step?",
+            "options": [
+              {"id": "a", "text": "SETNX lock_key 1; on release: DEL lock_key"},
+              {"id": "b", "text": "SET lock_key owner_id NX PX 30000; on release: Lua script checks owner_id then DEL"},
+              {"id": "c", "text": "SET lock_key owner_id NX PX 30000; on release: DEL lock_key unconditionally"},
+              {"id": "d", "text": "SETNX lock_key 1; EXPIRE lock_key 30; on release: DEL lock_key"}
+            ],
+            "correctId": "b",
+            "explanation": "Option b is correct: SET with NX (atomic acquisition), PX for TTL (prevents deadlock if holder crashes), and a Lua script that checks owner_id before deleting (prevents releasing another server's lock). Option a has no TTL — if the holder crashes, the lock is permanently held. Option c deletes without checking ownership — if your TTL expired and another server acquired the lock, you'll incorrectly delete their lock. Option d has a race condition: SETNX and EXPIRE are two separate commands — if the server crashes between them, there's no TTL and the lock is permanent."
+          },
+          "hints": [
+            "Two things can go wrong: the lock holder crashes (need TTL to auto-release), and you release someone else's lock (need ownership check)",
+            "Option d uses two separate Redis commands — SETNX then EXPIRE. What happens if the server crashes between these two commands?",
+            "Correct: SET NX PX (atomic with TTL) + Lua-scripted owner check on release. Never use SETNX + EXPIRE separately, and always verify ownership before deleting."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for safe distributed lock acquisition and use with fencing tokens:",
+            "items": [
+              {"id": "a", "text": "Attempt atomic lock acquisition: SET lock_key owner_id NX PX 30000 (returns fencing token)", "correctPos": 0},
+              {"id": "b", "text": "If lock not acquired (another holder), wait with exponential backoff and retry", "correctPos": 1},
+              {"id": "c", "text": "Execute critical section (e.g., check inventory, initiate payment)", "correctPos": 2},
+              {"id": "d", "text": "Verify you still hold the lock by checking owner_id before committing result", "correctPos": 3},
+              {"id": "e", "text": "Release lock using atomic Lua script: compare owner_id then DEL", "correctPos": 4}
+            ],
+            "explanation": "The critical but often-missed step is step d: verifying lock ownership before committing. If a GC pause caused the lock to expire and be re-acquired by another server, committing the critical section's result would violate mutual exclusion. The Lua script in step e makes compare-and-delete atomic — without atomicity, another server could acquire the lock between your GET and DEL calls."
+          },
+          "hints": [
+            "What do you do if you can't acquire the lock immediately? Retry, but with a strategy to avoid thundering herd",
+            "After executing the critical section, before finalizing the work, is there one more check you should make?",
+            "Acquire → retry if busy → execute → verify still owner → atomic release. The verify step is often skipped, causing subtle bugs when lock TTL expires during slow processing."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each distributed locking mechanism to the failure mode it prevents:",
+            "pairs": [
+              {"left": "TTL / Expiry", "right": "Auto-releases lock if holder crashes or hangs", "id": "tt"},
+              {"left": "Fencing Token", "right": "Rejects writes from stale lock holders after TTL expiry", "id": "ft"},
+              {"left": "NX Flag", "right": "Atomically acquires lock only if not already held", "id": "nx"},
+              {"left": "Lua Script", "right": "Makes check-then-release operation atomic", "id": "lu"}
+            ],
+            "explanation": "Each mechanism solves a distinct failure mode: TTL prevents permanent deadlocks from crashed holders; fencing tokens prevent a resumed stale holder from overwriting newer work; NX flag prevents two servers from simultaneously winning the lock; Lua scripts prevent race conditions in the release step. A correctly implemented distributed lock needs all four to handle every failure scenario."
+          },
+          "hints": [
+            "Start with NX Flag — it's the foundational mechanism that prevents two servers from both 'winning' the lock at the same time",
+            "TTL and Fencing Token both address holder failure — but TTL auto-releases while Fencing Token prevents damage after a stale holder resumes",
+            "NX = atomic acquire; TTL = crash recovery; Fencing Token = stale holder rejection; Lua Script = atomic release. Each solves a different failure scenario."
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "Vector Clocks",
+      "difficulty_level": "advanced",
+      "knowledge_brief": {
+        "definition": "A logical clock mechanism that tracks causal relationships between events across distributed processes by maintaining a vector of counters, one per process.",
+        "core_concept": "Wall-clock timestamps are unreliable for ordering events across servers (NTP drift ±1ms, but events can be microseconds apart). Vector clocks provide causal ordering: if event A happened-before B, the vector clock comparison will reflect this. When two events are concurrent (neither caused the other), vector clocks correctly identify them as conflicting rather than silently discarding one. Amazon Dynamo used vector clocks to detect write conflicts and expose both versions to the application for reconciliation.",
+        "common_tradeoffs": [
+          "Vector clocks (true causal ordering, O(n) size per event) vs Lamport timestamps (single integer, total ordering but no conflict detection)",
+          "Vector clocks (application-level conflict resolution, no data loss) vs Last-write-wins (simpler to implement, silently discards concurrent writes)",
+          "Version vectors (object-level, smaller) vs Full vector clocks (node-level, larger but more precise causal tracking)"
+        ],
+        "real_world_examples": [
+          "Amazon DynamoDB's original design used vector clocks to detect concurrent write conflicts and present both versions to the client for reconciliation",
+          "Riak uses vector clocks (called 'dotted version vectors') to track object versions and detect conflicts across its distributed nodes",
+          "Git's commit DAG is conceptually similar — commits have causal order and merge commits represent the reconciliation of concurrent development"
+        ],
+        "related_topics": ["Eventual Consistency", "CRDT", "CAP Theorem", "Lamport Timestamps"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "🕰️",
+              "scenario": "Two users on different servers both edit the same document simultaneously. Server A processes Alice's edit and Server B processes Bob's edit. When the servers sync, how do you determine whether one edit happened before the other (and should overwrite it) versus they happened at the same time (both must be merged or shown as a conflict)?",
+              "hint": "Think about a way to track not just when something happened, but which other events it knew about when it occurred..."
+            },
+            "back": {
+              "term": "Vector Clock",
+              "definition": "A data structure assigning each process a counter, forming a vector [P1:n1, P2:n2, ...] that advances with each event. By comparing vectors, you can determine causal ordering (A happened-before B) or identify true concurrent events (neither caused the other).",
+              "example": "Amazon DynamoDB's original design used vector clocks on each stored object. When two writes to the same key had incomparable vectors, Dynamo exposed both versions and let the client resolve the conflict — similar to Git showing a merge conflict.",
+              "tags": ["distributed-systems", "causality", "conflict-detection"]
+            }
+          },
+          "hints": [
+            "Wall-clock timestamps can't reliably order events across servers — clocks drift, and events happening microseconds apart may have swapped timestamps",
+            "Think about what information an event 'knows' when it happens — it knows about all events that reached the same process before it",
+            "Vector clocks: each process keeps a counter per process. Event A happened-before B if all of A's counters are ≤ B's counters. If neither dominates, events are concurrent — conflict."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You're designing conflict detection for a distributed shopping cart that allows offline edits. Users add or remove items while offline on their phones. When they reconnect, two versions of the cart may exist. The service has 5M active users.",
+            "optionA": {"name": "Last-Write-Wins (LWW)", "icon": "🕐", "desc": "Keep the version with the later server timestamp"},
+            "optionB": {"name": "Vector Clocks", "icon": "🧮", "desc": "Detect concurrent edits and merge or surface conflict"},
+            "correct": "B",
+            "explanation": "Shopping carts have high business value per item — silently discarding an add-to-cart event loses a potential sale. LWW with server timestamps discards whichever edit arrived second, even if both added different items. Vector clocks detect that both edits are concurrent (neither caused the other) and enable safe merging: if the offline edit added 'shoes' and the online edit added 'shirt', the merged cart has both. Amazon's Dynamo paper specifically used shopping carts as the canonical example justifying vector clocks over LWW."
+          },
+          "hints": [
+            "If a user adds 'shoes' while offline and also adds 'shirt' on the web simultaneously, which should LWW keep?",
+            "LWW with server timestamps answers 'which arrived later' — but you want to know 'are these edits truly conflicting or can they be merged?'",
+            "Vector clocks detect true concurrency: both edits added different items, so they can be safely merged. LWW would silently drop one item — losing a potential sale."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "senior",
+          "content": {
+            "scenario": "Your distributed system must track causal ordering of events across 100 microservices for production incident debugging. You need to reconstruct the exact sequence of events. Storage cost is a concern — each event is stored in an append-only log.",
+            "optionA": {"name": "Lamport Timestamps", "icon": "1️⃣", "desc": "Single integer per event (8 bytes)"},
+            "optionB": {"name": "Vector Clocks", "icon": "🧮", "desc": "One integer per service (800 bytes for 100 services)"},
+            "correct": "A",
+            "explanation": "For debugging event sequences in an append-only log, Lamport timestamps are sufficient and practical. They establish a total ordering using a single integer — 8 bytes per event vs 800 bytes for a full vector clock across 100 services. Vector clocks add 100x storage overhead for the ability to detect concurrent events — a benefit only needed for CONFLICT DETECTION in replicated mutable state. For append-only event logs where you just need 'what happened in what order', Lamport's total order is the pragmatic choice. Vector clocks are justified for systems like Dynamo where you need to know if two writes to the same key are concurrent."
+          },
+          "hints": [
+            "Vector clocks are 100x larger than Lamport timestamps for 100 services — is that overhead justified for a read-only debug log?",
+            "What's the key difference between what Lamport timestamps tell you vs what vector clocks tell you?",
+            "Use Lamport timestamps for ordering events in append-only logs; use vector clocks for detecting concurrent conflicting writes to replicated mutable state."
+          ]
+        },
+        {
+          "question_type": "mcq",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Process A has vector clock [A:3, B:2, C:1]. Process B has vector clock [A:2, B:4, C:1]. Both processes wrote to the same key. What is the correct conclusion about these two versions?",
+            "options": [
+              {"id": "a", "text": "A's version is newer because A:3 > A:2 for the A component"},
+              {"id": "b", "text": "B's version is newer because B:4 > B:2 for the B component"},
+              {"id": "c", "text": "The versions are concurrent — a conflict exists that requires resolution"},
+              {"id": "d", "text": "The versions are identical — no action is needed"}
+            ],
+            "correctId": "c",
+            "explanation": "To check if A happened-before B, ALL components of A's vector must be ≤ the corresponding components of B's vector. A=[3,2,1] vs B=[2,4,1]: A.A (3) > B.A (2), so A is NOT before B. B.B (4) > A.B (2), so B is NOT before A. Neither dominates — the events are concurrent. This means both writes happened independently without knowledge of each other, creating a genuine conflict. Riak would surface both versions; Dynamo would call the client's reconciliation function."
+          },
+          "hints": [
+            "Vector clock comparison: A happened-before B only if EVERY component of A is ≤ the corresponding component of B",
+            "Check [3,2,1] vs [2,4,1] component by component. Is there any component where A is greater? Is there any where B is greater?",
+            "A.A=3 > B.A=2 (A ahead in some dimension) AND B.B=4 > A.B=2 (B ahead in another) → neither dominates → concurrent events → conflict"
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for how a distributed store updates and propagates vector clocks when Process A writes an object:",
+            "items": [
+              {"id": "a", "text": "Process A receives a write request for key K", "correctPos": 0},
+              {"id": "b", "text": "A increments only its own component: [A:n+1, B:unchanged, C:unchanged]", "correctPos": 1},
+              {"id": "c", "text": "A stores the new value with its updated vector clock as metadata", "correctPos": 2},
+              {"id": "d", "text": "A replicates the value and vector clock to replica nodes B and C", "correctPos": 3},
+              {"id": "e", "text": "Replica B merges vector clocks by taking the component-wise maximum", "correctPos": 4}
+            ],
+            "explanation": "The key insights are steps b and e: the writer increments ONLY its own component, and replicas merge by taking the component-wise maximum. Max-merge means a replica always retains knowledge of the highest counter seen per process — this is what makes vector clocks grow monotonically and never forget causal history. If B had [A:1, B:3] and receives [A:4, B:2], the merged result is [A:4, B:3]."
+          },
+          "hints": [
+            "When writing, a process updates only its own slot in the vector — it doesn't know what other processes are doing concurrently",
+            "When a replica receives a replicated write, how should it combine its own vector clock with the incoming one?",
+            "Writer increments own slot → stores with new VC → replicates → replicas merge with max(). Max-merge ensures the replica captures all causal history from both the sender and itself."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each vector clock comparison to its meaning:",
+            "pairs": [
+              {"left": "[A:3, B:2] vs [A:4, B:3]", "right": "Happened-before: first version is causally older", "id": "hb"},
+              {"left": "[A:3, B:2] vs [A:2, B:4]", "right": "Concurrent: conflict requires resolution", "id": "co"},
+              {"left": "[A:3, B:3] vs [A:3, B:3]", "right": "Identical: exact same causal history", "id": "id"},
+              {"left": "[A:1, B:2] vs [A:4, B:5]", "right": "Dominated: first is strictly outdated", "id": "do"}
+            ],
+            "explanation": "Vector clock comparison has four outcomes: happened-before (all components of A ≤ B, at least one strictly less), concurrent (some components of A > B AND some B > A), identical (all equal), and dominated (all of A strictly less than B). The concurrent case is the critical signal — it triggers conflict resolution logic. Happened-before and dominated both mean a simple update (keep the newer one); concurrent means a merge or user-facing conflict is needed."
+          },
+          "hints": [
+            "Start with the identical case — [A:3,B:3] vs [A:3,B:3] has an obvious interpretation",
+            "For the two different-looking vectors, check: are ALL of one's components ≤ the other's? Or do they mix which is larger per component?",
+            "[3,2]≤[4,3] → happened-before; [3,2] vs [2,4] mixes → concurrent; [3,3]=[3,3] → identical; [1,2] strictly < [4,5] → dominated/outdated"
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "Distributed Transactions",
+      "difficulty_level": "advanced",
+      "knowledge_brief": {
+        "definition": "A transaction that spans multiple databases, services, or nodes, requiring all participants to either commit or rollback atomically.",
+        "core_concept": "Distributed transactions are needed when an operation must modify data across multiple services atomically (e.g., debit account A and credit account B in separate databases). Two-Phase Commit (2PC) provides atomic commit via a coordinator: Phase 1 (Prepare) asks all participants if they can commit; Phase 2 (Commit/Rollback) tells them to proceed. The critical weakness of 2PC is the blocking problem — if the coordinator fails after Prepare but before Commit, participants are blocked indefinitely holding locks. The Saga pattern avoids this by breaking the transaction into independent steps with compensating transactions for rollback.",
+        "common_tradeoffs": [
+          "2PC (strong atomicity, blocking on coordinator failure) vs Saga (eventually consistent, no blocking but complex compensation logic)",
+          "Choreography Saga (decentralized, event-driven, no SPOF) vs Orchestration Saga (central coordinator, easier to debug, SPOF risk)",
+          "Distributed transactions (strong consistency, high latency, lock contention) vs Eventual consistency with compensations (lower latency, complex business logic)"
+        ],
+        "real_world_examples": [
+          "Stripe uses the Saga pattern for payment flows — each step (auth, capture, ledger update) has a compensating transaction (reverse auth, refund)",
+          "Google Spanner uses 2PC with TrueTime for cross-shard transactions with external consistency guarantees",
+          "Uber's payment system uses orchestration sagas for trip payment flows spanning multiple services and databases"
+        ],
+        "related_topics": ["ACID vs BASE", "Event-Driven Architecture", "Message Queues", "Idempotency"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "💸",
+              "scenario": "Your e-commerce system processes an order: you must reserve inventory (Service A), charge the payment (Service B), and create a shipment record (Service C). If the payment fails after inventory is reserved, you must release the inventory. Each service has its own separate database.",
+              "hint": "Think about how to coordinate multiple steps across different services so all succeed together, or all get undone..."
+            },
+            "back": {
+              "term": "Saga Pattern",
+              "definition": "A pattern for multi-service atomic operations where each step has a compensating action for rollback. If step N fails, compensating transactions for steps 1 through N-1 undo the partial work.",
+              "example": "Stripe's payment flow is a saga: authorize → capture → update ledger → notify. If 'update ledger' fails, compensating transactions reverse the capture (refund) and nullify the authorization — restoring the original state.",
+              "tags": ["distributed-systems", "transactions", "consistency"]
+            }
+          },
+          "hints": [
+            "Each service has its own database — there's no single database to run a traditional ACID transaction across all three",
+            "Think about what happens if you complete steps 1 and 2 but step 3 fails — you need a way to undo the completed steps",
+            "Saga pattern: each step in a multi-service flow has a compensating transaction. If any step fails, run compensations in reverse order to undo completed steps."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You're implementing a fund transfer between two bank accounts in separate microservices. The transfer must be atomic — either both the debit and credit succeed, or neither does. This is a simple two-party operation.",
+            "optionA": {"name": "Two-Phase Commit (2PC)", "icon": "🤝", "desc": "Coordinator ensures atomic commit across both services"},
+            "optionB": {"name": "Saga with Compensation", "icon": "↩️", "desc": "Debit service; compensate (reverse debit) if credit fails"},
+            "correct": "A",
+            "explanation": "For a simple two-party atomic operation with strong consistency requirements, 2PC is appropriate. A Saga for this scenario requires a compensating transaction (reverse the debit) if the credit fails — but if the compensating transaction also fails (the debit service is down), you're left with an inconsistent state. 2PC's blocking problem is mitigated when the coordinator is highly available. For exactly 2 services with strict atomicity (banking), 2PC's guarantee outweighs its complexity. Saga shines for long-running multi-step workflows where 2PC's lock-holding is unacceptable."
+          },
+          "hints": [
+            "Think about the failure mode of Saga: if the compensating transaction (reversing the debit) itself fails, what is the final state?",
+            "Saga's strength is handling long workflows with many steps — for exactly 2 services, is there a simpler atomic option?",
+            "2PC for simple 2-service atomic operations: fewer failure modes than a compensation chain. Sagas shine for 5+ step workflows where 2PC's blocking causes too much lock contention."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "senior",
+          "content": {
+            "scenario": "You're designing an order fulfillment flow with 8 steps: validate order, check inventory, reserve inventory, authorize payment, capture payment, create shipment, notify warehouse, send confirmation. The full flow takes 3-5 seconds. You need atomic rollback if any step fails.",
+            "optionA": {"name": "2PC spanning all 8 services", "icon": "🤝", "desc": "Distributed transaction coordinator locks all 8 DBs"},
+            "optionB": {"name": "Choreography Saga", "icon": "🎼", "desc": "Each service listens for events and emits results"},
+            "correct": "B",
+            "explanation": "2PC across 8 services holding locks for 3-5 seconds creates massive lock contention — inventory and payment databases would be blocked on every in-flight order. A single coordinator failure blocks all 8 participants indefinitely. Choreography Saga decomposes this into event-driven steps: each service listens for the previous step's success event and emits its own result. Compensation is triggered by failure events in reverse order. The saga's 3-5 second window never holds cross-service database locks. This is how Amazon and Uber handle order flows at scale."
+          },
+          "hints": [
+            "2PC holds locks in all 8 databases for the entire 3-5 second transaction duration — what happens to per-service throughput?",
+            "If the 2PC coordinator crashes at step 5, all 8 services are blocked until the coordinator recovers — how tolerable is this at scale?",
+            "Saga for long workflows: no cross-service locks, event-driven compensation on failure. 2PC for 3+ service, multi-second transactions causes catastrophic lock contention."
+          ]
+        },
+        {
+          "question_type": "mcq",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "In a Two-Phase Commit protocol, the coordinator sends PREPARE to all 3 participants and receives YES from all 3. Before the coordinator can send COMMIT, it crashes. What happens to the participants?",
+            "options": [
+              {"id": "a", "text": "Participants automatically commit after a 30-second timeout"},
+              {"id": "b", "text": "Participants automatically rollback after a 30-second timeout"},
+              {"id": "c", "text": "Participants are blocked indefinitely until the coordinator recovers or an operator intervenes"},
+              {"id": "d", "text": "Participants elect a new coordinator among themselves and complete the commit"}
+            ],
+            "correctId": "c",
+            "explanation": "This is the classic 2PC blocking problem. Once a participant votes YES in Phase 1, it has promised to commit and CANNOT unilaterally commit or rollback — it must wait for the coordinator's Phase 2 decision. Automatic commit is unsafe (another participant might have voted NO). Automatic rollback is also unsafe (the coordinator might have sent COMMIT to participant 1 before crashing). Standard 2PC has no leader election — participants simply block holding their locks. This is why modern systems use Saga or Paxos-backed coordinators instead of classic 2PC."
+          },
+          "hints": [
+            "A participant that voted YES has made a promise — it cannot decide on its own whether to commit or rollback",
+            "Why can't participants just rollback? Consider: what if the coordinator sent COMMIT to participant 1 before crashing, but participant 2 is still waiting?",
+            "YES vote = participant is locked until coordinator decides. If coordinator crashes, participants are blocked holding locks. Recovery requires coordinator restart — the classic 2PC blocking problem."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for a Two-Phase Commit (2PC) transaction with 3 participants:",
+            "items": [
+              {"id": "a", "text": "Coordinator sends PREPARE to all 3 participants", "correctPos": 0},
+              {"id": "b", "text": "All 3 participants vote YES and write intent to their durable logs", "correctPos": 1},
+              {"id": "c", "text": "Coordinator writes COMMIT decision to its own durable log", "correctPos": 2},
+              {"id": "d", "text": "Coordinator sends COMMIT message to all 3 participants", "correctPos": 3},
+              {"id": "e", "text": "Participants apply changes, release locks, and ACK the coordinator", "correctPos": 4}
+            ],
+            "explanation": "The critical step is c: the coordinator writes its COMMIT decision durably BEFORE sending COMMIT to participants. If the coordinator crashes after writing but before sending, it can recover and resume from its log. If it crashes before writing, it must rollback. This durable write is the 'point of no return' — once the coordinator writes COMMIT, the transaction will eventually commit regardless of subsequent crashes."
+          },
+          "hints": [
+            "Phase 1 is collecting votes — when does Phase 2 (the actual commit/rollback) begin?",
+            "The coordinator must write its decision somewhere durable before sending — what happens if it crashes between deciding and sending?",
+            "PREPARE → all vote YES → coordinator durably logs COMMIT → send COMMIT → participants apply+unlock. The durable log write (c before d) is the atomic commit point."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each distributed transaction concept to its description:",
+            "pairs": [
+              {"left": "2PC Prepare Phase", "right": "Coordinator asks all participants if they can commit", "id": "pp"},
+              {"left": "Compensating Txn", "right": "Business-logic undo operation for a completed saga step", "id": "ct"},
+              {"left": "Idempotency Key", "right": "Unique token preventing duplicate step execution on retry", "id": "ik"},
+              {"left": "Saga Orchestrator", "right": "Central service that sequences and coordinates all saga steps", "id": "so"}
+            ],
+            "explanation": "These four concepts span both 2PC and Saga patterns. The 2PC Prepare Phase is the lock+vote phase. Compensating transactions are the Saga equivalent of rollback — but they're explicit business logic, not automatic. Idempotency keys are critical for saga reliability: if a step is retried due to network failure, the idempotency key prevents double-execution. The Saga Orchestrator is the centralized alternative to choreography, making the workflow explicit and debuggable at the cost of a potential SPOF."
+          },
+          "hints": [
+            "Start with 2PC Prepare Phase — it's the most well-defined of the four",
+            "Compensating Transaction and Idempotency Key both appear in Saga patterns — which handles rollback vs which handles safe retries?",
+            "2PC Prepare = lock+vote phase; Compensating Txn = saga rollback logic; Idempotency Key = retry safety; Saga Orchestrator = centralized saga coordinator"
+          ]
+        }
+      ]
+    }
+  ]
+}

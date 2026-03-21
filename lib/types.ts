@@ -1,5 +1,5 @@
 export type QuestionType = 'concept' | 'duel' | 'ordering' | 'matching' | 'mcq'
-export type LevelTag = 'universal' | 'mid' | 'senior'
+export type LevelTag = 'universal' | 'mid' | 'senior' | 'staff'
 
 // --- Content shapes per question type ---
 
@@ -52,10 +52,22 @@ export interface MatchingPair {
 export interface MatchingContent {
   scenario: string
   pairs: MatchingPair[]
-  explanation?: string
+  explanation: string
 }
 
-export type QuestionContent = ConceptContent | DuelContent | OrderingContent | MatchingContent
+export interface MCQOption {
+  id: string
+  text: string
+}
+
+export interface MCQContent {
+  scenario: string
+  options: MCQOption[]
+  correctId: string
+  explanation: string
+}
+
+export type QuestionContent = ConceptContent | DuelContent | OrderingContent | MatchingContent | MCQContent
 
 export interface Question {
   id: string

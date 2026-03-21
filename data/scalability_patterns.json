@@ -1,0 +1,684 @@
+{
+  "domain": "Scalability Patterns",
+  "domain_slug": "scalability-patterns",
+  "topics": [
+    {
+      "topic": "Horizontal vs Vertical Scaling",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "Vertical scaling adds more CPU/RAM/storage to an existing machine; horizontal scaling adds more machines to a pool and distributes load across them.",
+        "core_concept": "Vertical scaling is simple — no code changes, no distributed systems complexity — but has a hard ceiling (the largest available instance type) and a single point of failure. Horizontal scaling removes the ceiling and adds redundancy but requires stateless services, a load balancer, and distributed state management. Interviewers expect you to recognize that most internet-scale systems eventually require horizontal scaling, and that the transition from vertical to horizontal is a key architectural inflection point.",
+        "common_tradeoffs": [
+          "Vertical scaling (zero code change, SPOF, hard ceiling) vs Horizontal scaling (no ceiling, redundancy, distributed complexity)",
+          "Stateful services (hard to scale horizontally) vs Stateless services (trivially horizontally scalable — add nodes freely)",
+          "Scale-up first (simpler, faster to implement) vs Scale-out from day one (over-engineered for small scale, pays off at growth)"
+        ],
+        "real_world_examples": [
+          "Stack Overflow runs on surprisingly few large vertical-scaled servers — their read-heavy workload fits on high-RAM SQL Server instances with aggressive caching",
+          "Google and Amazon scale horizontally across tens of thousands of commodity servers — no single machine is critical",
+          "Early Instagram ran on a single EC2 instance before migrating to horizontal scaling as user growth exceeded single-machine limits"
+        ],
+        "related_topics": ["Auto-scaling", "Database Read Replicas", "Load Balancer Types", "Database Sharding"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "📈",
+              "scenario": "Your web server is handling 10,000 requests/second and CPU is at 90%. You can either upgrade the server from 32 cores to 128 cores, or add 3 more identical 32-core servers behind a load balancer. Both cost the same.",
+              "hint": "Think about the ceiling each approach has — can you keep doing one of these indefinitely as traffic grows?"
+            },
+            "back": {
+              "term": "Horizontal Scaling (Scale Out)",
+              "definition": "Adding more machines to a pool and distributing load across them. Unlike vertical scaling, horizontal scaling has no theoretical ceiling — you keep adding nodes. It also eliminates single points of failure.",
+              "example": "Amazon adds EC2 instances behind an Auto Scaling Group during Prime Day traffic spikes. When traffic doubles, they double the instance count — not the instance size. Each node is disposable; the fleet is not.",
+              "tags": ["horizontal-scaling", "scalability", "distributed-systems", "availability"]
+            }
+          },
+          "hints": [
+            "What happens when you need to scale again after upgrading to 128 cores — is there a 512-core option?",
+            "Vertical scaling hits a physical ceiling; horizontal scaling can theoretically continue indefinitely by adding more machines",
+            "Horizontal scaling: add nodes, no ceiling, no SPOF. Vertical scaling: bigger machine, but the biggest machine available is the hard limit."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "A startup's API server stores active user session data in local memory (HashMap). They're running on one server at 2,000 req/s and need to scale to 10,000 req/s. Budget is limited and timeline is one week.",
+            "optionA": { "name": "Vertical Scale (4x instance size)", "icon": "⬆️", "desc": "Upgrade to a larger server — no code changes" },
+            "optionB": { "name": "Horizontal Scale (5 instances)", "icon": "➡️", "desc": "Add 4 more instances behind a load balancer" },
+            "correct": "A",
+            "explanation": "With in-memory session state, horizontal scaling breaks immediately: if a user's session is on Server 1 and the load balancer routes their next request to Server 2, the session is not found. Fixing this requires moving sessions to a shared store (Redis) first — a code change that takes more than a week. Vertical scaling requires zero code changes: the larger instance handles 5x the load with the same session-in-memory architecture intact."
+          },
+          "hints": [
+            "What happens to in-memory session data when a request lands on a different server than where the session was created?",
+            "Sessions stored in local memory are not visible to other servers — horizontal scaling requires shared state first",
+            "In-memory state prevents horizontal scaling without a refactor. Vertical scaling preserves the existing architecture — right choice under a one-week deadline."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "A video transcoding service processes jobs from a queue. Each job is CPU-intensive and takes 5–30 minutes. Peak load is 10x average load. Jobs are fully stateless — each reads input from S3 and writes output to S3.",
+            "optionA": { "name": "Vertical Scaling", "icon": "⬆️", "desc": "One very large server always provisioned for peak" },
+            "optionB": { "name": "Horizontal Auto-scaling", "icon": "➡️", "desc": "Scale worker count up/down based on queue depth" },
+            "correct": "B",
+            "explanation": "With a 10:1 peak-to-average ratio, vertical scaling requires permanently provisioning a server large enough for peak load — paying for 10x capacity 90% of the time it sits idle. Horizontal auto-scaling adds workers when the queue grows and removes them when it empties, paying only for active compute. Stateless queue-consumer jobs are the ideal horizontal scaling use case — each worker is independent, reads from S3, writes to S3, no shared state required."
+          },
+          "hints": [
+            "With 10x peak-to-average load, how much of a vertically-scaled peak-capacity server sits idle during average traffic?",
+            "Stateless queue workers have no shared state problem — each job is fully independent. What does this enable?",
+            "Stateless + variable load = textbook horizontal auto-scaling. Vertical scaling for 10x peaks means paying for 10x capacity at 1x load."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for migrating a stateful single-server app to horizontal scaling:",
+            "items": [
+              { "id": "a", "text": "Identify all in-memory state (sessions, caches, local files)", "correctPos": 0 },
+              { "id": "b", "text": "Move shared state to external stores (Redis, S3, shared DB)", "correctPos": 1 },
+              { "id": "c", "text": "Make application stateless — each instance reads from external store", "correctPos": 2 },
+              { "id": "d", "text": "Deploy multiple instances behind a load balancer", "correctPos": 3 },
+              { "id": "e", "text": "Verify any request can be served by any instance (no sticky sessions needed)", "correctPos": 4 }
+            ],
+            "explanation": "State externalization (steps 1–3) must complete before any additional instances are deployed — a partially-migrated app with some state in-memory and some in Redis will produce inconsistent behavior. Step 5 validation is critical: if sticky sessions are still required, the migration is incomplete and a server failure will still drop sessions."
+          },
+          "hints": [
+            "What must be true about state before you can safely route a user's requests to different servers?",
+            "State must be externalized before you add instances — partial migration causes inconsistency",
+            "Order: audit state → externalize to shared stores → make app stateless → deploy multiple instances → verify any instance can handle any request."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each scaling scenario to the correct approach:",
+            "pairs": [
+              { "left": "Single relational DB at CPU limit", "right": "Add read replicas for read scaling; shard for write scaling", "id": "db" },
+              { "left": "Stateless API servers at capacity", "right": "Add instances behind load balancer — trivially horizontal", "id": "api" },
+              { "left": "In-memory cache server near RAM limit", "right": "Vertical scale RAM or shard cache across cluster nodes", "id": "cache" },
+              { "left": "Message queue consumer lagging", "right": "Add more consumer instances — queue naturally parallelizes", "id": "mq" }
+            ]
+          },
+          "hints": [
+            "Stateless API servers are the easiest to scale horizontally — any instance can handle any request",
+            "Databases are the hardest to scale horizontally — they require read replicas or sharding depending on whether reads or writes are the bottleneck",
+            "API servers: add instances. DB: replicas/sharding. Cache: vertical RAM or distributed. Queue consumers: add workers."
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "Rate Limiting",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "Rate limiting controls how many requests a client can make in a given time window, protecting services from overload, abuse, and DDoS attacks.",
+        "core_concept": "Rate limiting algorithms differ in how they handle traffic bursts. Token Bucket allows controlled bursting (accumulates tokens up to a max; each request consumes one). Leaky Bucket smooths output to a constant rate regardless of input bursts. Fixed Window Counter is simple but has edge-case double-counting at window boundaries. Sliding Window Log is accurate but memory-intensive. The implementation location matters: API Gateway enforcement is coarse-grained; application-level enforcement enables per-feature limits; Redis-backed counters enable distributed enforcement across many API servers.",
+        "common_tradeoffs": [
+          "Token Bucket (allows burst up to bucket size) vs Leaky Bucket (strict constant output rate, no bursting)",
+          "Fixed Window (simple, boundary double-count risk) vs Sliding Window (accurate, higher memory/compute cost)",
+          "Per-IP rate limiting (blunt, broken by NAT) vs Per-user/API-key limiting (precise, requires authentication)"
+        ],
+        "real_world_examples": [
+          "GitHub's REST API enforces 5,000 requests/hour per authenticated user using a token bucket algorithm tracked in Redis",
+          "Stripe uses a tiered rate limiting system — different limits per API endpoint based on computational cost",
+          "Cloudflare rate limiting processes rules at the edge in milliseconds before traffic reaches origin servers"
+        ],
+        "related_topics": ["API Gateway", "Circuit Breaker", "Backpressure", "Redis vs Memcached"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "🚦",
+              "scenario": "Your public API is being slammed by a script that sends 50,000 requests/second from one IP, crashing your servers. Legitimate users are getting timeouts. You need to stop the abuse without blocking real users.",
+              "hint": "Think about a mechanism that caps how many requests a single client can make in a given time window..."
+            },
+            "back": {
+              "term": "Rate Limiting",
+              "definition": "A control mechanism that caps request volume from a single client (by IP, API key, or user ID) within a time window. Requests exceeding the limit receive HTTP 429 Too Many Requests instead of being processed.",
+              "example": "GitHub limits API calls to 5,000/hour per authenticated user. The 5,001st request in an hour gets a 429 response with a Retry-After header — the service stays healthy while legitimate users are unaffected.",
+              "tags": ["rate-limiting", "api", "security", "availability"]
+            }
+          },
+          "hints": [
+            "You need to distinguish between one client sending 50,000 requests and 50,000 clients sending 1 request each",
+            "A counter per client that resets on a time window — when the counter exceeds a threshold, reject the request",
+            "Rate limiting: track requests per client ID in a time window. Over-limit requests get HTTP 429. Legitimate users stay under the limit."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "A payment API needs strict enforcement: allow exactly 100 requests/minute per merchant, with no bursting allowed. A merchant processing a sudden spike of 200 requests in the first 30 seconds of a minute must be throttled immediately.",
+            "optionA": { "name": "Token Bucket", "icon": "🪣", "desc": "Accumulates tokens; allows burst up to bucket size" },
+            "optionB": { "name": "Leaky Bucket", "icon": "💧", "desc": "Outputs at constant rate regardless of input burst" },
+            "correct": "B",
+            "explanation": "Token Bucket allows burst behavior — if a merchant has accumulated tokens, they can fire 100 requests instantly then be throttled. For payment APIs where burst traffic often indicates runaway retry loops or billing abuse, strict constant-rate output is safer. Leaky Bucket enforces exactly 100 requests/minute as a steady drip regardless of how many burst in simultaneously — excess requests are queued or dropped, never processed in a spike."
+          },
+          "hints": [
+            "Token Bucket specifically allows bursting up to the bucket capacity — is that acceptable for a payment API?",
+            "Which algorithm processes requests at a fixed constant rate no matter how many arrive simultaneously?",
+            "Leaky Bucket: constant output rate, burst absorbed or dropped. Token Bucket: burst allowed up to accumulated tokens. Payments need constant rate."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Your API has 20 server instances behind a load balancer. You implement rate limiting with in-process counters on each server (100 req/min per user). A user sends 100 requests/min to each of the 20 servers — 2,000 total — without being rate-limited.",
+            "optionA": { "name": "In-process counter per server", "icon": "💾", "desc": "Each server tracks its own counter independently" },
+            "optionB": { "name": "Centralized Redis counter", "icon": "🔴", "desc": "All servers increment one shared atomic counter" },
+            "correct": "B",
+            "explanation": "In-process counters on each server track only that server's share of a user's traffic — a user can trivially bypass limits by spreading requests across servers (the load balancer does this automatically). A centralized Redis counter uses atomic INCR operations shared across all servers, so all 20 servers contribute to one counter per user. The 101st total request across all servers hits the limit, regardless of which server received it."
+          },
+          "hints": [
+            "If each server maintains its own counter, what does each server 'see' when the user's requests are spread across all 20?",
+            "A user who sends 100 requests to each of 20 servers sends 2,000 total — but each server only counts 100. How do you aggregate?",
+            "Centralized Redis counter: all servers call INCR on the same key atomically. 2,000 requests all increment one counter. In-process counters are trivially bypassable."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for a Redis-backed sliding window rate limiter processing one request:",
+            "items": [
+              { "id": "a", "text": "Extract client identifier (API key or user ID) from request", "correctPos": 0 },
+              { "id": "b", "text": "Remove timestamps older than the window (e.g., > 1 minute ago) from client's sorted set", "correctPos": 1 },
+              { "id": "c", "text": "Count remaining timestamps in the sorted set (current window request count)", "correctPos": 2 },
+              { "id": "d", "text": "If count < limit: add current timestamp, allow request; else return 429", "correctPos": 3 },
+              { "id": "e", "text": "Set TTL on the sorted set key to expire inactive clients' data", "correctPos": 4 }
+            ],
+            "explanation": "Extracting the client ID first determines which Redis key to operate on. Pruning stale entries (step 2) before counting ensures the count reflects only the current window — skipping this would accumulate entries forever. The TTL (step 5) is a memory management step: without it, inactive clients' sorted sets persist in Redis indefinitely, leaking memory."
+          },
+          "hints": [
+            "What must you know before you can look up any Redis key?",
+            "Old timestamps must be pruned before counting — otherwise you're counting requests from outside the current window",
+            "Identify client → prune old entries → count current entries → allow/deny → set TTL for cleanup."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each rate limiting algorithm to its defining behavior:",
+            "pairs": [
+              { "left": "Token Bucket", "right": "Allows burst up to bucket size; tokens refill at fixed rate", "id": "tb" },
+              { "left": "Leaky Bucket", "right": "Enforces constant output rate; bursts queued or dropped", "id": "lb" },
+              { "left": "Fixed Window", "right": "Simple counter per time slot; boundary burst possible", "id": "fw" },
+              { "left": "Sliding Window Log", "right": "Tracks per-request timestamps; accurate but memory-heavy", "id": "sw" }
+            ]
+          },
+          "hints": [
+            "Sliding Window Log is the most accurate but most expensive — it stores a timestamp for every request in the window",
+            "Fixed Window's boundary problem: a client can send 100 req at 11:59 and 100 req at 12:00 — 200 requests in 1 second if windows reset at noon",
+            "Token Bucket: burst allowed. Leaky Bucket: constant rate. Fixed Window: simple counter. Sliding Window Log: per-request timestamps."
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "Circuit Breaker",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "A circuit breaker is a resilience pattern that detects when a downstream service is failing and stops sending requests to it, preventing cascading failures across the system.",
+        "core_concept": "Without a circuit breaker, a slow or failing downstream service causes callers to queue up waiting threads/connections until they exhaust their own thread pools — a cascading failure. The circuit breaker has three states: Closed (normal operation, requests flow through), Open (tripped by failure threshold, requests fail-fast without calling downstream), and Half-Open (probe state, allows a test request to check if downstream has recovered). Interviewers test whether you can reason about failure thresholds, recovery probing, and fallback behavior in the open state.",
+        "common_tradeoffs": [
+          "Circuit breaker with fallback (graceful degradation) vs Hard failure (simpler, but poor user experience)",
+          "Aggressive threshold (trips on brief spikes, too many false positives) vs Conservative threshold (tolerates real failures too long)",
+          "Per-service circuit breaker (granular isolation) vs Per-endpoint circuit breaker (finer control, higher complexity)"
+        ],
+        "real_world_examples": [
+          "Netflix Hystrix (now in maintenance, succeeded by Resilience4j) pioneered circuit breakers at scale — isolating 30+ microservice dependencies",
+          "Amazon uses circuit breakers in their internal SOA — a failed recommendation service returns empty results rather than timing out the product page",
+          "Resilience4j is used by Spring Boot services at Zalando to trip circuits when error rates exceed 50% over a 10-second window"
+        ],
+        "related_topics": ["Backpressure", "Rate Limiting", "Auto-scaling", "Messaging & Streaming"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "⚡",
+              "scenario": "Your checkout service calls an inventory service on every order. The inventory service starts responding slowly (5s timeouts). Checkout threads pile up waiting for responses. Within 2 minutes, checkout's thread pool is exhausted and the entire checkout service crashes — taking down an otherwise healthy system.",
+              "hint": "Think about a pattern that detects a downstream dependency is unhealthy and stops calling it before the caller is overwhelmed..."
+            },
+            "back": {
+              "term": "Circuit Breaker",
+              "definition": "A resilience pattern with three states — Closed (normal), Open (failing fast without calling downstream), Half-Open (probing recovery). When failures exceed a threshold, it 'trips open,' protecting the caller from cascading failure.",
+              "example": "Netflix wraps every microservice call in a circuit breaker. When the recommendation service fails, the circuit trips open — product pages immediately return an empty recommendations section rather than hanging for 5 seconds per request.",
+              "tags": ["circuit-breaker", "resilience", "microservices", "cascading-failure"]
+            }
+          },
+          "hints": [
+            "The checkout service doesn't need to call inventory 1,000 times to know it's broken — how can it detect and stop early?",
+            "After N consecutive failures, assume the downstream is down — stop sending requests and fail immediately instead",
+            "Circuit Breaker: after failure threshold, trip open → fail fast → probe with test request → close if recovered. Prevents thread pool exhaustion."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Your product page service has a circuit breaker on the reviews service. The reviews service goes down. The circuit trips open. 50,000 users are loading product pages per minute.",
+            "optionA": { "name": "Return error to user (fail fast)", "icon": "❌", "desc": "HTTP 503 when reviews circuit is open" },
+            "optionB": { "name": "Return cached or empty reviews", "icon": "📦", "desc": "Serve stale cache or empty section as fallback" },
+            "correct": "B",
+            "explanation": "A circuit breaker with a graceful fallback preserves the core user experience — users can still view product details, images, and pricing even without live reviews. Returning HTTP 503 for the entire product page (because one non-critical dependency is down) is a disproportionate failure: the reviews service outage becomes a complete product page outage. Amazon's principle of 'static stability' mandates that pages degrade gracefully rather than fail completely when non-critical services are unavailable."
+          },
+          "hints": [
+            "Is the reviews service critical enough to make the entire product page fail when it goes down?",
+            "A partial page with empty/stale reviews is better than a complete page failure for 50,000 users/minute",
+            "Fallback to stale cache or empty section: core page remains functional. 503 the whole page: reviews outage = product page outage. Always prefer graceful degradation."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "senior",
+          "content": {
+            "scenario": "A circuit breaker trips open after the payments service experiences 60% error rate. After a 30-second open period, it enters Half-Open state and allows one test request. The test request succeeds. Should the circuit close immediately?",
+            "optionA": { "name": "Close immediately on first success", "icon": "✅", "desc": "Resume full traffic after one successful probe" },
+            "optionB": { "name": "Require N consecutive successes before closing", "icon": "🔢", "desc": "Gradually restore traffic after sustained recovery" },
+            "correct": "B",
+            "explanation": "One successful test request may be a fluke — the payments service might be partially recovered (handling occasional requests but not sustained load). Immediately restoring full traffic from closed state risks re-triggering the failure under load. Requiring N consecutive successes (or using a slow traffic ramp) in Half-Open state validates that the service is stably recovered before resuming full throughput. This is how Resilience4j and Hystrix implement Half-Open: they allow a configurable probe count before transitioning back to Closed."
+          },
+          "hints": [
+            "The payments service just handled one request successfully after a 60% error rate — is that sufficient evidence of full recovery?",
+            "What if the service is partially recovered and works for occasional requests but breaks under sustained load?",
+            "Require multiple consecutive successes in Half-Open before closing. One probe success may not reflect sustained-load health."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for a circuit breaker state machine lifecycle:",
+            "items": [
+              { "id": "a", "text": "Closed: requests flow normally; failure rate monitored in rolling window", "correctPos": 0 },
+              { "id": "b", "text": "Failure rate exceeds threshold (e.g., 50% errors in last 10 seconds) — circuit trips Open", "correctPos": 1 },
+              { "id": "c", "text": "Open: all requests fail immediately without calling downstream; clock starts", "correctPos": 2 },
+              { "id": "d", "text": "After timeout period (e.g., 30s), circuit enters Half-Open — one probe request allowed", "correctPos": 3 },
+              { "id": "e", "text": "Probe succeeds → circuit Closes; probe fails → circuit returns to Open", "correctPos": 4 }
+            ],
+            "explanation": "The rolling failure window (step 1) is crucial — a circuit breaker should not trip on a single failure or a brief spike. The Open state's fail-fast behavior (step 3) is what prevents thread pool exhaustion — callers get an immediate error instead of waiting for a timeout. The Half-Open probe (step 4) is a controlled test: one request with minimal blast radius if it fails, rather than immediately flooding a recovering service."
+          },
+          "hints": [
+            "The circuit starts Closed — what metric determines when it should trip Open?",
+            "Open state fails immediately without any downstream call — what's the timeout before it tests recovery?",
+            "Closed (monitor) → Open (fail fast on threshold) → wait timeout → Half-Open (probe) → Close or reopen based on probe result."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each circuit breaker state to its behavior:",
+            "pairs": [
+              { "left": "Closed", "right": "Normal operation — requests flow; failure rate tracked", "id": "cl" },
+              { "left": "Open", "right": "All requests fail immediately — downstream not called", "id": "op" },
+              { "left": "Half-Open", "right": "Limited probe requests allowed to test recovery", "id": "ho" },
+              { "left": "Fallback", "right": "Alternative response returned when circuit is open", "id": "fb" }
+            ]
+          },
+          "hints": [
+            "Half-Open is the recovery probe state — it allows controlled testing without fully reopening the floodgates",
+            "Fallback isn't a circuit state but a pattern applied when the circuit is Open — what's returned instead of an error?",
+            "Closed: normal. Open: fail fast. Half-Open: probe recovery. Fallback: alternative response during Open state."
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "Backpressure",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "Backpressure is a flow control mechanism where an overwhelmed downstream component signals upstream producers to slow down, preventing the system from accumulating unbounded work.",
+        "core_concept": "Without backpressure, a fast producer and slow consumer leads to unbounded queue growth, eventually exhausting memory and crashing the consumer. Backpressure propagates the slowdown upstream: the consumer tells the producer 'I'm full, wait.' Implementations include: bounded queues (producer blocks or drops when queue is full), reactive streams (demand-driven pull model), TCP flow control (receiver window limits sender rate), and explicit load shedding (server actively rejects excess requests with 503). Interviewers test whether you recognize backpressure as a system-level concern beyond just queue sizing.",
+        "common_tradeoffs": [
+          "Block producer on full queue (backpressure propagates up, avoids data loss) vs Drop on full queue (producer continues, data lost but system stable)",
+          "Bounded queue (memory bounded, cascading slowdown) vs Unbounded queue (never blocks, OOM risk under sustained overload)",
+          "Load shedding at ingress (service stays healthy, some requests rejected) vs Accepting all requests (queue builds, eventual crash for everyone)"
+        ],
+        "real_world_examples": [
+          "Kafka consumers implement backpressure naturally — a consumer reads at its own pace; unread messages stay in Kafka's log without overwhelming the consumer",
+          "TCP's receive window is a form of backpressure — the receiver advertises how much buffer space it has, preventing the sender from overwhelming it",
+          "Netflix's Reactive Streams implementation uses Project Reactor with bounded queues and demand signaling to prevent memory blowout in their pipeline"
+        ],
+        "related_topics": ["Circuit Breaker", "Rate Limiting", "Messaging & Streaming", "Auto-scaling"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "🚰",
+              "scenario": "Your data ingestion pipeline receives 100,000 events/second from sensors. Your processing service can only handle 20,000 events/second. Events pile up in an in-memory queue. After 10 minutes, the queue holds 48M events, memory is exhausted, and the entire processing service crashes.",
+              "hint": "Think about a mechanism that signals the event producers to slow down when the consumer can't keep up..."
+            },
+            "back": {
+              "term": "Backpressure",
+              "definition": "A flow control mechanism where an overwhelmed consumer signals upstream producers to slow their send rate, preventing unbounded queue growth and memory exhaustion. The consumer controls the pace, not the producer.",
+              "example": "Kafka implements backpressure naturally: a consumer reads messages at its own processing rate regardless of how fast producers write. Unprocessed messages stay safely in Kafka's durable log — the consumer is never overwhelmed because it pulls only what it can handle.",
+              "tags": ["backpressure", "flow-control", "queues", "resilience"]
+            }
+          },
+          "hints": [
+            "The producer (100K/s) is faster than the consumer (20K/s) — what happens to the queue over time without any flow control?",
+            "Instead of the producer deciding how fast to send, what if the consumer controlled the pace by signaling its capacity?",
+            "Backpressure: consumer signals 'slow down' to producers. Pull-based models (Kafka) implement this naturally — consumer reads at its own pace."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "An order processing service receives orders from a message queue. During Black Friday, order volume spikes 20x. The processing queue grows faster than workers can drain it. Memory usage climbs steadily.",
+            "optionA": { "name": "Unbounded in-memory queue", "icon": "♾️", "desc": "Accept all orders; process as fast as possible" },
+            "optionB": { "name": "Bounded queue + load shedding", "icon": "🛑", "desc": "Cap queue size; reject excess with 503" },
+            "correct": "B",
+            "explanation": "An unbounded in-memory queue accepts all orders but eventually exhausts memory and crashes — taking down the entire service for all orders, including those already queued. A bounded queue with load shedding caps memory usage: once the queue is full, new orders receive an immediate HTTP 503 with a Retry-After header. Clients retry later when load drops. This trades total order throughput for service stability — the 80% of orders within capacity are always processed, not sacrificed to a crash that drops 100%."
+          },
+          "hints": [
+            "An unbounded queue that grows until OOM crash drops 100% of queued work. What does a bounded queue sacrifice?",
+            "Which option guarantees that the service stays healthy and processes the orders it does accept?",
+            "Bounded queue + load shedding: cap memory, reject excess early, process accepted orders reliably. Unbounded queue: accept all, crash under extreme load, lose everything."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "senior",
+          "content": {
+            "scenario": "A video upload pipeline has a transcoding stage that takes 60 seconds per video. Uploads arrive at 500/minute; transcoding capacity is 100/minute. You need to handle the 5x capacity mismatch without data loss.",
+            "optionA": { "name": "Block uploader until transcoding starts", "icon": "🔒", "desc": "Upload API waits for a transcoding slot before returning 200" },
+            "optionB": { "name": "Accept upload, enqueue in durable queue", "icon": "📬", "desc": "Return 202 Accepted immediately; transcode asynchronously" },
+            "correct": "B",
+            "explanation": "Blocking the upload API until a transcoding slot is available propagates backpressure synchronously — users wait up to minutes for an upload acknowledgement as the queue fills. This creates terrible UX and ties up HTTP connections. The correct pattern is async acceptance: return HTTP 202 Accepted immediately after the upload lands in durable storage (S3) and the job is enqueued in a durable queue (SQS, Kafka). Transcoding processes jobs at its own rate without any upstream blocking. The user gets immediate confirmation; transcoding happens in the background."
+          },
+          "hints": [
+            "If transcoding is the bottleneck, should the user experience that bottleneck at upload time?",
+            "HTTP 202 Accepted means 'I received your request and will process it' — the work doesn't need to be done before responding",
+            "Async acceptance decouples upload speed from processing speed. 202 Accepted + durable queue = immediate UX + no data loss. Blocking = 60s user waits."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for implementing backpressure in a producer-consumer pipeline:",
+            "items": [
+              { "id": "a", "text": "Consumer processes items and tracks current queue depth", "correctPos": 0 },
+              { "id": "b", "text": "Queue depth exceeds high-water mark threshold (e.g., 80% full)", "correctPos": 1 },
+              { "id": "c", "text": "Consumer signals producer to pause or slow send rate", "correctPos": 2 },
+              { "id": "d", "text": "Producer reduces send rate or pauses until signal clears", "correctPos": 3 },
+              { "id": "e", "text": "Queue drains below low-water mark; producer resumes normal rate", "correctPos": 4 }
+            ],
+            "explanation": "The high-water mark (step 2) triggers the slow-down signal before the queue is completely full — acting early preserves headroom. The low-water mark (step 5) creates hysteresis: resuming only when the queue is well below full prevents oscillation (start/stop/start/stop) that would occur if the threshold were the same in both directions."
+          },
+          "hints": [
+            "When should the consumer signal the producer — at 100% full, or before that?",
+            "High-water and low-water marks create hysteresis — why use two different thresholds instead of one?",
+            "Consumer monitors depth → high-water crossed → signal producer → producer slows → queue drains → low-water → producer resumes."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each backpressure strategy to its trade-off:",
+            "pairs": [
+              { "left": "Block producer", "right": "No data loss; producer throughput limited by consumer speed", "id": "bp" },
+              { "left": "Drop messages", "right": "Producer always runs at full speed; excess messages lost", "id": "dm" },
+              { "left": "Bounded queue", "right": "Caps memory usage; applies backpressure when full", "id": "bq" },
+              { "left": "Load shedding", "right": "Reject requests early with 503 to protect service health", "id": "ls" }
+            ]
+          },
+          "hints": [
+            "Load shedding is proactive — reject at ingress before the system is overwhelmed, rather than crashing under load",
+            "Drop messages is the strategy used for non-critical telemetry — UDP metrics can be dropped without consequence",
+            "Block: no loss, slow producer. Drop: fast producer, data lost. Bounded queue: memory cap. Load shedding: reject early, stay healthy."
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "Auto-scaling",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "Auto-scaling automatically adjusts the number of running compute instances based on observed demand metrics, adding capacity when load rises and removing it when load falls.",
+        "core_concept": "Auto-scaling has two dimensions: reactive (scale after observing high CPU/latency — has a ramp-up lag) and predictive (scale ahead of expected load based on historical patterns). The critical design decisions are: which metric to scale on (CPU is lagged, request queue depth or P99 latency are more responsive), scale-out vs scale-in cooldown periods (prevent thrashing), and minimum/maximum instance counts (floor for cold-start avoidance, ceiling for cost control). Over-relying on auto-scaling without addressing underlying performance bottlenecks is an anti-pattern.",
+        "common_tradeoffs": [
+          "CPU-based scaling (simple, lagged by minutes) vs Queue depth or latency-based scaling (more responsive, complex to set up)",
+          "Aggressive scale-out (fast response, potential over-provisioning cost) vs Conservative scale-out (cost-efficient, risk of underprovisioning under spikes)",
+          "Reactive auto-scaling (handles unexpected spikes) vs Scheduled scaling (handles known patterns — daily peaks, weekly cycles)"
+        ],
+        "real_world_examples": [
+          "Amazon EC2 Auto Scaling Groups scaled Prime Day traffic by adding thousands of instances within minutes based on CPU and request rate metrics",
+          "Netflix uses predictive auto-scaling based on historical viewing patterns — scales up servers before the 8PM evening peak, not after",
+          "Kubernetes Horizontal Pod Autoscaler (HPA) scales pod count based on custom metrics like message queue depth per replica"
+        ],
+        "related_topics": ["Horizontal vs Vertical Scaling", "Circuit Breaker", "Backpressure", "Rate Limiting"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "🔄",
+              "scenario": "Your e-commerce site runs 10 servers 24/7 to handle peak load. At 3AM, traffic drops to 5% of peak. You're paying for 10 servers but only need 1. At noon, traffic spikes 3x — you need 30 servers for 2 hours, then 10 again.",
+              "hint": "Think about a system that watches traffic metrics and automatically adds or removes servers to match demand..."
+            },
+            "back": {
+              "term": "Auto-scaling",
+              "definition": "A system that automatically adjusts the number of running instances based on demand metrics (CPU, request rate, queue depth). It provisions capacity when load rises and decommissions it when load falls — paying only for what you use.",
+              "example": "Netflix uses AWS Auto Scaling Groups for its API tier. At 8PM when viewership peaks, ASG detects rising CPU and adds instances within 2 minutes. At 4AM, it scales down to a minimum fleet — saving millions in nightly compute costs.",
+              "tags": ["auto-scaling", "cloud", "scalability", "cost-optimization"]
+            }
+          },
+          "hints": [
+            "Paying for peak capacity 24/7 wastes money during off-peak hours — what if instance count could match actual demand?",
+            "A system that watches a metric (CPU, requests/sec) and adds/removes instances when thresholds are crossed",
+            "Auto-scaling: add instances when metric exceeds upper threshold, remove when below lower threshold. Pay for demand, not max possible demand."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Your API service processes image uploads. Each upload triggers CPU-intensive processing. CPU spikes from 20% to 90% in 30 seconds during a traffic surge. Your auto-scaling is configured to add instances when CPU > 70% for 5 consecutive minutes.",
+            "optionA": { "name": "Scale on CPU > 70% for 5 minutes", "icon": "🖥️", "desc": "Conservative threshold; avoids scaling on transient spikes" },
+            "optionB": { "name": "Scale on request queue depth > 100", "icon": "📬", "desc": "React when work is visibly accumulating" },
+            "correct": "B",
+            "explanation": "CPU-based scaling with a 5-minute window is too slow for workloads that spike in 30 seconds — users experience degraded performance for 5+ minutes before new instances arrive. Queue depth is a leading indicator: once queue depth exceeds 100 items, work is demonstrably accumulating faster than it can be processed, and new capacity is needed now. Queue depth reacts within seconds of a spike, not minutes. CPU crosses 70% only after backlog is already growing."
+          },
+          "hints": [
+            "If CPU spikes in 30 seconds but you wait 5 minutes to confirm, how long are users experiencing degraded performance?",
+            "What metric reflects 'there is more work than the current fleet can handle' before CPU even saturates?",
+            "Queue depth is a leading indicator — work accumulates before CPU saturates. CPU with 5-min wait is a lagging indicator."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "A news site's traffic follows a predictable daily pattern: 10x more traffic from 7AM–10AM vs overnight. The site uses reactive CPU-based auto-scaling with a 3-minute scale-out response time. Every morning, the first 3 minutes of peak traffic hit under-provisioned servers.",
+            "optionA": { "name": "Reactive auto-scaling only", "icon": "⚡", "desc": "Respond to observed CPU/traffic after it rises" },
+            "optionB": { "name": "Scheduled + Reactive hybrid", "icon": "📅", "desc": "Pre-scale at 6:45AM; reactive handles unexpected spikes" },
+            "correct": "B",
+            "explanation": "For predictable daily patterns, scheduled scaling pre-provisions capacity before the spike arrives, eliminating the reactive lag window. Scaling out at 6:45AM (15 minutes before the 7AM peak) means servers are warm and ready when traffic arrives. Reactive scaling remains as a safety net for unexpected spikes beyond the scheduled scale-out. Netflix uses exactly this hybrid: scheduled scaling for predictable evening peaks, reactive scaling for breaking news or viral content."
+          },
+          "hints": [
+            "If the daily peak is perfectly predictable at 7AM, why wait for CPU to rise before scaling?",
+            "Scheduled scaling handles known patterns; reactive scaling handles surprises. Why not use both?",
+            "Hybrid: schedule scale-out before known peaks, keep reactive for surprises. Predictable pattern → don't wait for metrics, pre-provision."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for a reactive auto-scaling scale-out event:",
+            "items": [
+              { "id": "a", "text": "Monitoring detects metric (CPU / queue depth) exceeds scale-out threshold", "correctPos": 0 },
+              { "id": "b", "text": "Auto-scaling policy evaluates cooldown period — no recent scale event", "correctPos": 1 },
+              { "id": "c", "text": "New instance launched; passes health check (readiness probe)", "correctPos": 2 },
+              { "id": "d", "text": "Load balancer adds new instance to target group and begins routing traffic", "correctPos": 3 },
+              { "id": "e", "text": "Cooldown timer starts — next scale event blocked for N seconds", "correctPos": 4 }
+            ],
+            "explanation": "The cooldown check (step 2) prevents thrashing: without it, multiple scale events fire simultaneously based on the same metric reading. Health checks (step 3) are critical before adding to the load balancer — routing traffic to an instance that hasn't finished initializing causes errors. The cooldown after scale-out (step 5) prevents premature scale-in before the new instances have had time to absorb load and bring metrics below threshold."
+          },
+          "hints": [
+            "What prevents 10 simultaneous scale-out events from firing when the metric spikes?",
+            "New instances must pass health checks before receiving traffic — what ensures they're ready?",
+            "Threshold exceeded → check cooldown → launch + health check → add to LB → start cooldown. Cooldown prevents rapid-fire scaling."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each auto-scaling concept to its purpose:",
+            "pairs": [
+              { "left": "Scale-out Cooldown", "right": "Prevent multiple rapid scale-out events from firing simultaneously", "id": "sc" },
+              { "left": "Minimum Instance Count", "right": "Ensure baseline capacity; avoid cold starts on first request", "id": "mi" },
+              { "left": "Health Check", "right": "Verify instance is ready before routing traffic to it", "id": "hc" },
+              { "left": "Scale-in Protection", "right": "Prevent an instance processing long jobs from being terminated", "id": "sp" }
+            ]
+          },
+          "hints": [
+            "Scale-in Protection is critical for long-running jobs — without it, auto-scaling might terminate an instance mid-transcoding job",
+            "Minimum Instance Count prevents the fleet from scaling to zero — always keep N instances warm to avoid cold-start latency on the first request",
+            "Cooldown: prevent thrashing. Min count: always-on baseline. Health check: readiness gate. Scale-in protection: protect long-running work."
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "Database Read Replicas",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "Database read replicas are secondary copies of a primary database that serve read queries, scaling read throughput horizontally while the primary handles all writes.",
+        "core_concept": "Most web applications have a 10:1 to 100:1 read-to-write ratio — reads dominate load. Adding read replicas scales the read side independently without sharding complexity. The key concern is replication lag: replicas apply the primary's write-ahead log asynchronously, so a read from a replica may see slightly stale data (typically milliseconds to seconds). Design decisions include: routing reads to replicas vs primary, handling read-after-write consistency (a user must see their own writes), and replica failover for high availability.",
+        "common_tradeoffs": [
+          "Read replicas (scale reads, eventual consistency) vs Sharding (scale reads and writes, higher complexity)",
+          "Read from replica (lower latency, replication lag risk) vs Read from primary (always fresh, primary under higher load)",
+          "Many replicas (more read capacity, higher replication fan-out cost) vs Fewer replicas (simpler, primary WAL replay load lower)"
+        ],
+        "real_world_examples": [
+          "Instagram uses PostgreSQL read replicas to serve millions of profile and feed reads per second, with the primary handling only writes",
+          "GitHub's MySQL cluster uses multiple read replicas behind ProxySQL, routing SELECT queries to replicas and writes to the primary",
+          "Shopify uses read replicas to serve their storefront API reads — a merchant's store pages hit replicas; checkout writes go to primary"
+        ],
+        "related_topics": ["Replication", "Database Sharding", "Caching", "Connection Pooling"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "📖",
+              "scenario": "Your social platform has one PostgreSQL instance. Read queries (profile views, feed loads) represent 95% of all queries and are saturating the database CPU. Write volume (posts, likes) is only 5% and is not a bottleneck.",
+              "hint": "Think about maintaining synchronized copies of the database that can serve read traffic independently from the primary..."
+            },
+            "back": {
+              "term": "Database Read Replicas",
+              "definition": "Secondary database nodes that replicate all data from the primary and serve read-only queries. Writes go only to the primary; reads are distributed across replicas. Adding replicas scales read capacity linearly.",
+              "example": "Instagram routes all SELECT queries (profile reads, feed loads) to a pool of PostgreSQL read replicas. The primary handles only INSERT/UPDATE/DELETE. With 5 replicas, read capacity is 5x — without any sharding complexity.",
+              "tags": ["read-replicas", "database", "replication", "scalability"]
+            }
+          },
+          "hints": [
+            "95% of queries are reads — do they all need to hit the single primary, or could copies handle them?",
+            "If you had 5 identical copies of the database, each serving 1/5 of the read queries, what would that do to the primary's load?",
+            "Read replicas: full copies of data, read-only. Route reads to replicas, writes to primary. Each replica multiplies read capacity."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "A user updates their profile photo on your social app. The write goes to the primary. The user immediately refreshes their profile page, which reads from a read replica. The replica hasn't received the update yet — the user sees their old photo.",
+            "optionA": { "name": "Route all reads to replica", "icon": "📋", "desc": "Lower primary load; may serve stale data to writers" },
+            "optionB": { "name": "Route writer's reads to primary", "icon": "🏆", "desc": "Read-after-write consistency; primary handles more reads" },
+            "correct": "B",
+            "explanation": "Users must see their own writes immediately — seeing their old profile photo after uploading a new one is a confusing, broken experience. The standard pattern is sticky reads: for a short window after a user writes (e.g., 1–5 seconds), route their subsequent reads to the primary to guarantee they see their own update. All other users' reads (who haven't written recently) continue to use replicas. This sacrifices minimal replica read-offloading for correct user experience."
+          },
+          "hints": [
+            "What is the user experience when someone uploads a profile photo and immediately sees their old photo?",
+            "The fix isn't routing all reads to primary — it's routing only the writer's own subsequent reads to primary",
+            "Read-after-write consistency: the writer reads from primary for a short window post-write. All other readers use replicas. Stale reads are fine for other users."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Your application reads a 50MB configuration table on every startup. The config rarely changes (once a week). You have 3 read replicas behind a load balancer. Adding a 4th app server causes startup latency to spike.",
+            "optionA": { "name": "Add more read replicas", "icon": "📋", "desc": "Scale read capacity by adding replica nodes" },
+            "optionB": { "name": "Cache config in application memory", "icon": "💾", "desc": "Load once at startup; invalidate on config change" },
+            "correct": "B",
+            "explanation": "The bottleneck is not replica read capacity — it's reading 50MB of rarely-changing data on every app startup. Adding replicas scales concurrent query volume, not the size or frequency of this specific query pattern. Caching the config table in application memory on startup reduces the startup read from 50MB to zero after the first load. A weekly invalidation webhook triggers a reload. Replicas are the right tool for scaling many small frequent queries, not caching large rarely-changing datasets."
+          },
+          "hints": [
+            "Does adding more read replicas help if the problem is one large read at startup, not high concurrent query volume?",
+            "How often does a config that changes weekly need to be re-read from the database?",
+            "Read replicas scale query volume (many concurrent queries). Caching scales large infrequent data. Config that changes weekly belongs in an app-level cache."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for setting up read replicas and routing traffic appropriately:",
+            "items": [
+              { "id": "a", "text": "Provision read replica; primary begins streaming WAL to it", "correctPos": 0 },
+              { "id": "b", "text": "Replica applies WAL changes and catches up to primary", "correctPos": 1 },
+              { "id": "c", "text": "Configure application to use primary DSN for writes, replica pool for reads", "correctPos": 2 },
+              { "id": "d", "text": "Implement read-after-write routing: sticky reads to primary after mutations", "correctPos": 3 },
+              { "id": "e", "text": "Monitor replication lag metric; alert if lag exceeds acceptable threshold", "correctPos": 4 }
+            ],
+            "explanation": "The replica must fully catch up before receiving traffic — routing reads to a lagging replica during initial sync would serve significantly stale data. Routing configuration (step 3) separates write and read paths in the application layer. Read-after-write routing (step 4) is often implemented after initial deployment when teams discover the stale-read UX issue in production. Monitoring replication lag (step 5) is ongoing — lag spikes during heavy write bursts and must be tracked."
+          },
+          "hints": [
+            "Can you route reads to the replica while it's still catching up to the primary's current state?",
+            "Read-after-write routing is often added after observing consistency bugs — when does it become necessary?",
+            "Provision → catch up → configure routing → add read-after-write logic → monitor lag. Replica must be current before receiving traffic."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each read replica concern to its solution:",
+            "pairs": [
+              { "left": "Replication Lag", "right": "Monitor WAL replay position; route writer's reads to primary", "id": "rl" },
+              { "left": "Read Replica Failure", "right": "Remove failed replica from pool; promote to primary if needed", "id": "rf" },
+              { "left": "Uneven Read Load", "right": "Use load balancer with round-robin or least-connections across replicas", "id": "ul" },
+              { "left": "Schema Migrations", "right": "Apply to primary; replicas apply automatically via WAL replication", "id": "sm" }
+            ]
+          },
+          "hints": [
+            "Schema migrations propagate to replicas automatically through the WAL — you only need to run them on the primary",
+            "Replication lag is the most common read replica concern — the fix is monitoring lag and routing sensitive reads to primary",
+            "Lag → monitor + sticky reads. Failure → remove from pool. Uneven load → LB algorithm. Migrations → primary only, propagates via WAL."
+          ]
+        }
+      ]
+    }
+  ]
+}

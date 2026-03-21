@@ -101,7 +101,7 @@ Topic: URL Shortener
 ### Prompt Template
 
 ```
-You are a system design interview expert creating quiz questions for a gamified learning app called DesignDeck. The app uses four question types to teach system design concepts through daily 3-5 minute practice sessions.
+You are a system design interview expert creating quiz questions for a gamified learning app called DesignDeck. The app uses five question types to teach system design concepts through daily 3-5 minute practice sessions.
 
 Given this knowledge brief, generate a complete question set:
 
@@ -113,10 +113,28 @@ Knowledge Brief:
 Generate the following questions:
 - 1 concept card (type: "concept") — tagged "universal" level
 - 2-3 binary duels (type: "duel") — tagged "mid" level, with 1 optionally tagged "senior"
+- 1 MCQ (type: "mcq") — tagged "mid" level
 - 1 ordering question (type: "ordering") — tagged "mid" level
 - 1 matching question (type: "matching") — tagged "mid" level
 
 Output ONLY valid JSON array with no markdown backticks, no preamble. Each question must follow the exact schemas below.
+
+=== LEVEL TAG DEFINITIONS ===
+Questions are tagged by the FAANG interview level they target. Choose the level that matches the depth of reasoning required:
+
+| level_tag   | FAANG Level   | Scope                   | Use When...                                                             |
+|-------------|---------------|-------------------------|-------------------------------------------------------------------------|
+| "universal" | All levels    | Foundational concepts   | "Would you explain this to a junior engineer?" — definitions, basics    |
+| "mid"       | L4 / SDE II   | Single-system design    | Standard interview scope — one service, well-known patterns & tradeoffs |
+| "senior"    | L5 / Senior   | Multi-system coordination | Why does this fail at scale? What happens when component X goes down?  |
+| "staff"     | L6+ / Staff+  | Org-level architecture  | Multi-team decisions, migration strategies, cost modeling, cross-region  |
+
+Rules:
+- Concept cards are always "universal"
+- Most duels, MCQs, ordering, matching should be "mid"
+- "senior" questions must require reasoning about failure modes, scaling limits, or cross-service interactions
+- "staff" questions must involve org-wide impact: migration planning, platform abstractions, cost optimization at scale, or cross-team API contracts
+- Not every topic needs a "staff" question — only add one if the topic genuinely has org-level depth
 
 === CONCEPT CARD SCHEMA ===
 {
@@ -196,6 +214,36 @@ Notes on ordering questions:
 - The process should be a real system design flow (write path, read path, request lifecycle, etc.)
 - correctPos is 0-indexed
 
+=== MCQ SCHEMA ===
+{
+  "question_type": "mcq",
+  "level_tag": "mid",
+  "content": {
+    "scenario": "2-3 sentences describing a specific engineering scenario with concrete numbers. The scenario must make one option clearly the best answer.",
+    "options": [
+      {"id": "a", "text": "Option A — a plausible but suboptimal choice"},
+      {"id": "b", "text": "Option B — the correct answer for this scenario"},
+      {"id": "c", "text": "Option C — a plausible distractor"},
+      {"id": "d", "text": "Option D — a plausible distractor"}
+    ],
+    "correctId": "b",
+    "explanation": "3-4 sentences explaining WHY the correct option is best for THIS scenario. Must address why at least one distractor falls short. Include a concrete technical reason."
+  },
+  "hints": [
+    "Level 1: Directional hint about what aspect of the scenario matters most",
+    "Level 2: Narrow it down — eliminate one or two wrong options with reasoning",
+    "Level 3: State the answer with a concise reason"
+  ]
+}
+
+Notes on MCQ questions:
+- Always exactly 4 options with ids "a", "b", "c", "d"
+- Only 1 correct answer — no "all of the above" or "none of the above"
+- Distractors must be plausible technologies or approaches, not obviously wrong
+- The correct option should be clearly best for the SPECIFIC scenario given (avoid "it depends")
+- Option text should be 1-2 sentences max
+- Randomize which id (a/b/c/d) is correct across questions — don't always make "a" or "b" correct
+
 === MATCHING SCHEMA ===
 {
   "question_type": "matching",
@@ -207,7 +255,8 @@ Notes on ordering questions:
       {"left": "...", "right": "...", "id": "..."},
       {"left": "...", "right": "...", "id": "..."},
       {"left": "...", "right": "...", "id": "..."}
-    ]
+    ],
+    "explanation": "2-3 sentences explaining why these pairings are correct and what key distinctions separate the four items."
   },
   "hints": [
     "Level 1: General hint about one easy pair to start with",
@@ -225,12 +274,15 @@ Notes on matching questions:
 
 === GENERAL RULES ===
 - All scenarios must include concrete numbers where applicable (QPS, data size, user count, latency requirements)
-- Binary duels must have a clearly defensible correct answer for the given scenario — avoid "it depends" situations
-- Explanations must be technically accurate and cite specific technical reasons, not vague generalities
+- Binary duels and MCQs must have a clearly defensible correct answer for the given scenario — avoid "it depends" situations
+- Explanations must be technically accurate and include at least one specific metric, threshold, or technical mechanism — not just "X is better for this use case"
 - Hints must be genuinely progressive: Level 1 gives direction, Level 2 narrows significantly, Level 3 essentially reveals the answer
 - Every question needs exactly 3 hints
-- level_tag: "universal" for concept cards, "mid" for standard interview topics, "senior" for staff-level depth
-- Do NOT use the same scenario across multiple questions — each question must present a different angle on the topic
+- Every matching question MUST include an "explanation" field (it is required, not optional)
+- level_tag must follow the LEVEL TAG DEFINITIONS table above — see the strict FAANG-level mapping
+- Do NOT use the same scenario across multiple questions — each question within a topic must test a DIFFERENT angle or aspect of the topic
+- Cross-question diversity: avoid asking the same tradeoff in both a duel and an MCQ; each question type should cover a distinct facet
+- Difficulty distribution per topic (~7-8 questions): 1 universal, 3-5 mid, 1-2 senior, 0-1 staff
 ```
 
 ### Example Input
@@ -332,7 +384,7 @@ Cloud & Infrastructure: Containers vs Serverless, Service Mesh, CI/CD Pipeline, 
 
 ### Estimated output
 - 8 domains × ~10 topics = ~80 topics
-- ~80 briefs + ~480 questions (6 per topic)
+- ~80 briefs + ~560 questions (7 per topic)
 - In Claude Code: ~80 messages for briefs + ~80 messages for questions = ~160 messages total
 
 ---
@@ -344,8 +396,12 @@ For each question, verify:
 - [ ] Factual accuracy: Is the correct answer actually correct?
 - [ ] Scenario realism: Would this scenario come up in a real interview?
 - [ ] Unambiguous: Is there clearly one best answer for the given scenario?
-- [ ] Explanation quality: Does it explain WHY, not just WHAT?
+- [ ] Explanation quality: Does it explain WHY with a specific metric/mechanism, not just WHAT?
 - [ ] Hint progression: Do hints genuinely go from vague → specific → reveal?
-- [ ] Level tag accuracy: Is "universal" really basic enough? Is "senior" really advanced?
+- [ ] Level tag accuracy: Does it match the FAANG level definitions? (universal=all, mid=L4, senior=L5, staff=L6+)
 - [ ] No duplicate angles: Does this question test something different from other questions on the same topic?
+- [ ] Cross-type diversity: Is the same tradeoff tested by both a duel and an MCQ? (it shouldn't be)
 - [ ] Concrete numbers: Does the scenario include specific scale/performance numbers?
+- [ ] MCQ distractors: Are all 4 options plausible? No "all/none of the above"?
+- [ ] Matching explanation: Does every matching question have an explanation field?
+- [ ] Difficulty distribution: Is there a reasonable mix (1 universal, 3-5 mid, 1-2 senior, 0-1 staff)?

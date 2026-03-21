@@ -105,7 +105,8 @@
               { "left": "Read-Through", "right": "Cache layer fetches from DB transparently on miss", "id": "rt" },
               { "left": "Write-Through", "right": "Every write goes to cache and DB synchronously", "id": "wt" },
               { "left": "Write-Back", "right": "Writes hit cache first; DB updated asynchronously", "id": "wb" }
-            ]
+            ],
+            "explanation": "Each strategy differs in who manages cache population and when the database is involved. Cache-Aside puts the app in control of fetching on miss, while Read-Through delegates that to the cache layer. On the write side, Write-Through ensures strong consistency by writing to both stores synchronously, whereas Write-Back prioritizes low write latency by deferring the database write asynchronously — at the risk of data loss on crash."
           },
           "hints": [
             "Start with Write-Back — it's the only strategy where the DB is NOT updated immediately on a write",
@@ -218,7 +219,8 @@
               { "left": "Write-path Purge", "right": "Immediate freshness; tightly coupled to write path", "id": "wp" },
               { "left": "Versioned Keys", "right": "No stale reads; old keys accumulate storage cost", "id": "vk" },
               { "left": "Cache-Tag Purge", "right": "Bulk-invalidate a group of related entries in one call", "id": "ct" }
-            ]
+            ],
+            "explanation": "These four approaches represent the spectrum of freshness vs complexity. TTL Expiry is the simplest — set a time limit and accept brief staleness. Write-path Purge gives immediate freshness but tightly couples cache logic to the write path. Versioned Keys sidestep invalidation entirely by creating a new key on each update, guaranteeing no stale reads at the cost of accumulating old keys. Cache-Tag Purge is a CDN-oriented solution that lets you invalidate many related entries (e.g., all pages for a product) with a single API call."
           },
           "hints": [
             "Start with Versioned Keys — it sidesteps invalidation entirely by changing the key name on every update",
@@ -331,7 +333,8 @@
               { "left": "Origin Shield", "right": "Mid-tier cache that absorbs edge misses before they hit origin", "id": "os" },
               { "left": "Cache-Control", "right": "HTTP header that instructs CDN how long to cache a response", "id": "cc" },
               { "left": "Anycast", "right": "Network routing that sends users to the nearest edge via same IP", "id": "ac" }
-            ]
+            ],
+            "explanation": "These four concepts operate at different layers of a CDN architecture. Edge Nodes are the physical servers distributed globally that serve cached content. Origin Shield is a mid-tier caching layer that collapses multiple edge misses into a single origin fetch, protecting the origin from thundering-herd traffic. Cache-Control is the HTTP mechanism that tells edges how long to cache responses. Anycast is the network-level routing technique that directs users to the geographically nearest edge using a single IP address."
           },
           "hints": [
             "Start with Cache-Control — it's the standard HTTP header controlling caching behavior, not CDN-specific",
@@ -444,7 +447,8 @@
               { "left": "Hash", "right": "Store user profile fields as named sub-keys", "id": "ha" },
               { "left": "List", "right": "Message queue or activity feed with push/pop", "id": "li" },
               { "left": "HyperLogLog", "right": "Approximate unique visitor count with minimal memory", "id": "hl" }
-            ]
+            ],
+            "explanation": "Each Redis data structure is optimized for a specific access pattern. Sorted Sets maintain members ranked by score, making them ideal for leaderboards with O(log N) rank queries. Hashes store field-value pairs under one key, perfect for structured objects like user profiles. Lists support push/pop at both ends, making them natural FIFO queues or activity feeds. HyperLogLog is a probabilistic structure that counts unique elements using only ~12KB regardless of cardinality — ideal for high-volume unique visitor counting where exact precision is unnecessary."
           },
           "hints": [
             "HyperLogLog is the unusual one — it counts unique items approximately using fixed memory (~12KB regardless of cardinality)",
@@ -557,7 +561,8 @@
               { "left": "Write-Behind", "right": "DB updated asynchronously; trades durability for latency", "id": "wb" },
               { "left": "Write-Around", "right": "Writes go directly to DB, bypassing the cache entirely", "id": "wa" },
               { "left": "Read-Through", "right": "Cache fetches from DB transparently on a cache miss", "id": "rt" }
-            ]
+            ],
+            "explanation": "These four policies cover all combinations of how caches interact with databases on reads and writes. Write-Through and Write-Behind both write to the cache, but differ in when the DB is updated — synchronously (strong consistency) vs asynchronously (lower latency). Write-Around skips the cache entirely on writes, which avoids cache pollution for write-heavy data that is rarely re-read. Read-Through is a read-side policy where the cache transparently fetches from the DB on a miss, often paired with Write-Through for a fully cache-managed data path."
           },
           "hints": [
             "Write-Around is the odd one out — it doesn't write to the cache at all, useful for infrequently re-read data",
@@ -670,7 +675,8 @@
               { "left": "Stale-While-Revalidate", "right": "Serve expired value and refresh cache in background", "id": "sw" },
               { "left": "Probabilistic Early Expiry", "right": "Refresh cache before TTL ends using randomized timing", "id": "pe" },
               { "left": "Request Coalescing", "right": "Queue concurrent misses; share one DB result among all", "id": "rc" }
-            ]
+            ],
+            "explanation": "Each technique addresses the stampede problem from a different angle. Mutex Lock serializes cache rebuilds so only one request hits the DB. Stale-While-Revalidate avoids blocking entirely by serving expired data while refreshing in the background. Probabilistic Early Expiry prevents the stampede proactively by refreshing the cache before TTL expiry using randomized timing (XFetch algorithm). Request Coalescing queues all concurrent miss requests and shares a single DB result among them — similar to mutex but optimized for fan-out rather than blocking."
           },
           "hints": [
             "Request Coalescing is similar to mutex but different: instead of making others wait, it fans out one DB response to all waiting callers",
@@ -784,7 +790,8 @@
               { "left": "Virtual Nodes", "right": "Improve even key distribution across heterogeneous nodes", "id": "vn" },
               { "left": "Hot Key Replication", "right": "Spread read load for extremely popular single keys", "id": "hk" },
               { "left": "Client-side Sharding", "right": "Application routes to correct shard without proxy overhead", "id": "cs" }
-            ]
+            ],
+            "explanation": "These four concepts address different challenges in distributed caching. Consistent Hashing solves the key remapping problem — when nodes join or leave, only ~1/N keys need to move. Virtual Nodes refine this by giving each physical node multiple positions on the hash ring, smoothing out uneven distribution caused by heterogeneous hardware. Hot Key Replication tackles the single-key bottleneck by copying extremely popular keys to multiple nodes for load-balanced reads. Client-side Sharding eliminates the proxy layer by embedding the hash ring logic directly in the application, reducing latency at the cost of more complex client libraries."
           },
           "hints": [
             "Client-side sharding is the simplest architecture — the client library knows the ring and routes directly, no proxy needed",

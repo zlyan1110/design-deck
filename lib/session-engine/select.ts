@@ -20,8 +20,16 @@ function pickRandom<T>(arr: T[]): T | null {
 
 function difficultyScore(q: Question): number {
   const typeScore: Record<string, number> = { concept: 0, matching: 1, duel: 2, ordering: 3, mcq: 2 }
-  const levelScore: Record<LevelTag, number> = { universal: 0, mid: 1, senior: 2 }
+  const levelScore: Record<LevelTag, number> = { universal: 0, mid: 1, senior: 2, staff: 3 }
   return (typeScore[q.question_type] ?? 0) + levelScore[q.level_tag]
+}
+
+// Map user's interview_target_level to allowed question level_tags
+const ALLOWED_LEVELS: Record<string, LevelTag[]> = {
+  junior: ['universal'],
+  mid:    ['universal', 'mid'],
+  senior: ['universal', 'mid', 'senior'],
+  staff:  ['universal', 'mid', 'senior', 'staff'],
 }
 
 // Peak-End rule: easy start → challenging middle → easy end
@@ -51,11 +59,22 @@ export async function selectSessionQuestions(
     dueProgress?.map((p: { topic_id: string }) => p.topic_id) ?? []
   )
 
-  // Get all active questions
+  // Get user's target level to filter question difficulty
+  const { data: userData } = await supabase
+    .from('users')
+    .select('interview_target_level')
+    .eq('id', userId)
+    .single()
+
+  const allowedLevels = ALLOWED_LEVELS[userData?.interview_target_level ?? '']
+    ?? ['universal', 'mid', 'senior'] // default for non-interview-prep users
+
+  // Get all active questions filtered by allowed level tags
   const { data: rawQuestions, error } = await supabase
     .from('questions')
     .select('*')
     .eq('is_active', true)
+    .in('level_tag', allowedLevels)
 
   if (error || !rawQuestions || rawQuestions.length === 0) return []
 

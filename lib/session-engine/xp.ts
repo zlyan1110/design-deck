@@ -19,6 +19,8 @@ export function calcQuestionXP(
       return isCorrect ? 75 : 10
     case 'matching':
       return isCorrect ? 75 : 40
+    case 'mcq':
+      return isCorrect ? 50 : 10
     default:
       return 10
   }

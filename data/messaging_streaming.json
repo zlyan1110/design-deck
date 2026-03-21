@@ -1,0 +1,1326 @@
+{
+  "domain": "Messaging & Streaming",
+  "domain_slug": "messaging-streaming",
+  "topics": [
+    {
+      "topic": "Kafka vs RabbitMQ",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "A comparison between two dominant messaging systems: Kafka, a distributed commit log for high-throughput event streaming, and RabbitMQ, a traditional message broker optimized for task queues and flexible routing.",
+        "core_concept": "Kafka retains messages in a durable, ordered log and lets multiple independent consumer groups read from any offset — making it ideal for event sourcing, audit logs, and replay. RabbitMQ uses push-based queues with per-message acknowledgment and routing rules (exchanges), making it ideal for task distribution where each job is processed once and discarded. The key interview question is: do you need replay and fan-out (Kafka), or per-message work-queue semantics (RabbitMQ)?",
+        "common_tradeoffs": [
+          "Kafka log retention (replayable, fan-out to many consumers) vs RabbitMQ queue (message deleted after ACK, each task consumed once)",
+          "Kafka pull-based consumers (backpressure-friendly, batch reads) vs RabbitMQ push-based delivery (low latency, server controls rate)",
+          "Kafka partition-level ordering (scalable, per-key order guarantee) vs RabbitMQ FIFO queues (strict order but single-consumer bottleneck)"
+        ],
+        "real_world_examples": [
+          "LinkedIn uses Kafka to process over 7 trillion messages per day across its data pipelines",
+          "Zalando uses RabbitMQ for order processing task queues where each order is handled by exactly one worker",
+          "Netflix uses Kafka as the backbone for inter-service event streaming and real-time monitoring"
+        ],
+        "related_topics": ["Pub/Sub Pattern", "Dead Letter Queues", "Exactly-Once Delivery", "Message Ordering"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "📬",
+              "scenario": "Your analytics team needs to process millions of clickstream events per second. They also need to replay the last 7 days of events so a new fraud detection service can bootstrap its model without re-ingesting data. Five independent teams each need to consume the same events at their own pace.",
+              "hint": "Think about what kind of storage lets multiple independent readers consume the same data at different speeds — like a log file that doesn't delete entries after reading..."
+            },
+            "back": {
+              "term": "Apache Kafka",
+              "definition": "A distributed commit log where messages are durably persisted in ordered partitions, allowing any number of independent consumer groups to read at their own pace and replay historical data from any offset.",
+              "example": "LinkedIn's Kafka cluster handles 7 trillion messages/day across dozens of consumer groups — each pipeline reads independently, and new services can replay from day 0 without affecting live consumers.",
+              "tags": ["kafka", "event-streaming", "distributed-log"]
+            }
+          },
+          "hints": [
+            "Regular message queues delete messages after delivery — but this system needs historical replay. What kind of storage keeps messages around after reading?",
+            "Think about a distributed log that multiple readers can consume independently, each tracking their own position (offset) in the log.",
+            "Apache Kafka stores messages in an ordered, durable log. Multiple consumer groups each track their own offset, allowing replay and independent consumption speeds."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You're building a thumbnail generation service. Workers process one image at a time, acknowledge completion, and the task is removed. 20 concurrent workers share the load at 50K tasks/hour. Failed tasks must be retried. No other service needs the same task data.",
+            "optionA": {
+              "name": "RabbitMQ Work Queue",
+              "icon": "🐇",
+              "desc": "Push-based queue; one consumer per message"
+            },
+            "optionB": {
+              "name": "Apache Kafka",
+              "icon": "📋",
+              "desc": "Distributed log; consumers pull from partitions"
+            },
+            "correct": "A",
+            "explanation": "RabbitMQ's work queue model is purpose-built for this: each message is pushed to exactly one available worker, ACKed on completion, and deleted. Requeuing on failure (NACK) is a first-class feature. Kafka's consumer group model assigns entire partitions to consumers — with 20 workers and 20 partitions, one slow worker stalls its whole partition. More critically, Kafka doesn't delete messages after processing, and its partition-based fan-out isn't suited for 'process once and discard' semantics. RabbitMQ adds no unnecessary complexity here."
+          },
+          "hints": [
+            "Think about whether you need the message after it's been processed — does any other service need to read it?",
+            "Kafka retains messages indefinitely and assigns partitions to consumers — this means a slow worker blocks its entire partition. What's a better fit for a simple work queue?",
+            "RabbitMQ push-based queues send each message to exactly one available worker and delete it on ACK — matching the 'one task, one worker, discard' pattern perfectly."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "When an order is placed, 5 independent microservices — billing, inventory, email, analytics, and fraud detection — all need to receive every order event. You process 20K orders/hour. Some services may go offline for hours during maintenance windows.",
+            "optionA": {
+              "name": "Kafka Topic (per-service consumer group)",
+              "icon": "📊",
+              "desc": "Each service maintains its own offset"
+            },
+            "optionB": {
+              "name": "RabbitMQ Fanout Exchange",
+              "icon": "📡",
+              "desc": "Pushes copy to each bound queue"
+            },
+            "correct": "A",
+            "explanation": "Kafka's consumer group model lets each service independently track its offset — if billing goes down for 4 hours, it resumes exactly where it left off when it comes back up. RabbitMQ fanout requires a durable queue bound per service, and messages accumulate during downtime. The critical difference: Kafka's log retention (configurable to days) is the source of truth; RabbitMQ queues hold messages only until consumed. With 5 services and potential multi-hour outages, Kafka's durable log is more resilient. RabbitMQ fanout can work but requires careful queue management per consumer."
+          },
+          "hints": [
+            "What happens to a RabbitMQ fanout message if the receiving queue's consumer is offline for 6 hours?",
+            "Kafka consumers track their own position (offset) in the log, independent of other consumers. If a service restarts, it resumes from its last committed offset.",
+            "Kafka consumer groups each maintain their own offset, so a billing service outage doesn't affect inventory or analytics — each replays from its own last position when it recovers."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "senior",
+          "content": {
+            "scenario": "Your Kafka cluster has 3 brokers with replication factor 2 and 24 partitions. Broker 2 fails unexpectedly. You have 6 consumers in a consumer group actively reading from the topic. Your SLA requires message delivery to resume within 60 seconds of broker failure.",
+            "optionA": {
+              "name": "Kafka ISR failover (automatic)",
+              "icon": "🔄",
+              "desc": "Controller elects new partition leaders from in-sync replicas"
+            },
+            "optionB": {
+              "name": "Manual broker restart",
+              "icon": "🔧",
+              "desc": "Ops team restarts Broker 2 to restore partitions"
+            },
+            "correct": "A",
+            "explanation": "Kafka's controller automatically detects broker failure within ~30 seconds (zookeeper.session.timeout.ms) and elects new partition leaders from the In-Sync Replica (ISR) set on the surviving brokers. Consumers briefly pause during rebalancing but resume within the 60-second SLA. With replication factor 2, every partition has one replica on a surviving broker. Manual restart takes minutes to hours, violating the SLA. The ISR mechanism is exactly why Kafka requires replication factor ≥ 2 for production — single-replica topics have no failover path."
+          },
+          "hints": [
+            "Kafka replication factor 2 means each partition has one leader and one follower. When a broker fails, what happens to the partitions whose leader was on that broker?",
+            "Kafka's controller monitors broker health and maintains a list of In-Sync Replicas (ISRs) — replicas fully caught up with the leader. Which ISR becomes the new leader?",
+            "Kafka automatically elects new partition leaders from ISRs within ~30 seconds, triggering a consumer group rebalance. With replication factor 2, all partitions remain available on the surviving brokers."
+          ]
+        },
+        {
+          "question_type": "mcq",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You're building a financial compliance audit system. Every transaction event must be stored for 7 years. New services (fraud ML, regulatory reporting) built months later must be able to read all historical events from the beginning. You process 100K transactions/day.",
+            "options": [
+              {"id": "a", "text": "RabbitMQ with durable queues and message TTL set to 7 years"},
+              {"id": "b", "text": "Apache Kafka with retention.ms=-1 (unlimited) or Confluent Tiered Storage for long-term retention"},
+              {"id": "c", "text": "Redis Streams with AOF persistence enabled"},
+              {"id": "d", "text": "Amazon SQS with maximum message retention (14 days)"}
+            ],
+            "correctId": "b",
+            "explanation": "Kafka is designed for long-term event log storage — setting retention.ms=-1 retains messages indefinitely, and Confluent Tiered Storage offloads cold data to object storage (S3) for cost-effective 7-year retention. New services can read from offset 0 to replay all history. RabbitMQ deletes messages after consumption — historical replay requires a separate archive. Redis Streams is in-memory with disk persistence for crash recovery, not long-term archival storage. SQS's maximum retention is 14 days, orders of magnitude below the 7-year requirement."
+          },
+          "hints": [
+            "The key constraint is 7-year retention AND the ability for new services to replay historical events. Which systems actually store messages after they've been consumed?",
+            "RabbitMQ and SQS delete messages after consumption. Redis is an in-memory store. Which system is built around an immutable, durable event log?",
+            "Kafka's commit log retains all messages until the configured retention period expires — new consumers can set their offset to 0 and read all 7 years of history."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for a Kafka message flowing from producer to consumer (write path → read path):",
+            "items": [
+              {"id": "a", "text": "Producer serializes message and applies partition key (e.g., user_id) to determine target partition", "correctPos": 0},
+              {"id": "b", "text": "Kafka leader broker appends message to the partition log on disk", "correctPos": 1},
+              {"id": "c", "text": "Leader replicates message to follower replicas; waits for ISR acknowledgment (acks=all)", "correctPos": 2},
+              {"id": "d", "text": "Consumer group's poll() fetches messages from assigned partitions", "correctPos": 3},
+              {"id": "e", "text": "Consumer processes message and commits offset back to Kafka", "correctPos": 4}
+            ],
+            "explanation": "The write path flows: partition assignment → leader write → ISR replication → broker confirms to producer. The read path is separate: consumers poll independently and commit offsets only after successful processing. Committing the offset AFTER processing (not before) is what enables at-least-once delivery — if the consumer crashes before committing, it reprocesses from the last committed offset."
+          },
+          "hints": [
+            "The producer must decide which partition to write to before anything else — and offset commit must happen after processing, not before.",
+            "Between the leader writing and the consumer reading, there's a replication step — Kafka doesn't confirm to the producer until the ISR has acknowledged.",
+            "The order is: partition assignment → leader write → ISR replication → consumer poll → consumer commit. Committing last ensures at-least-once delivery on consumer crash."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each Kafka concept to its definition:",
+            "pairs": [
+              {"left": "Consumer Group", "right": "Set of consumers sharing partitions for parallel processing", "id": "cg"},
+              {"left": "Offset", "right": "Sequential ID marking a consumer's position in a partition", "id": "of"},
+              {"left": "ISR", "right": "Replicas fully caught up with the partition leader", "id": "is"},
+              {"left": "Partition", "right": "Ordered, immutable sub-sequence of messages within a topic", "id": "pa"}
+            ],
+            "explanation": "These four concepts form Kafka's scalability and durability model: topics are split into partitions (enabling parallelism), each partition is replicated to ISR members (enabling fault tolerance), consumer groups split partitions among members (enabling horizontal consumption), and offsets allow each group to track its own progress independently. Confusing ISR with replication factor is common — ISR is the subset of replicas that are caught up, not all configured replicas."
+          },
+          "hints": [
+            "Start with Offset — it's the simplest: a number marking where you are in a partition's log.",
+            "ISR and Partition are often confused. ISR is about replicas (fault tolerance); Partition is about the data structure itself.",
+            "Consumer Group → parallel consumers; Offset → consumer position; ISR → caught-up replicas; Partition → ordered message sub-sequence."
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "Pub/Sub Pattern",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "A messaging pattern where publishers send events to named topics and multiple independent subscribers receive copies without direct knowledge of each other.",
+        "core_concept": "Pub/Sub decouples producers from consumers — a publisher emits one event to a topic and the infrastructure fans it out to all subscribers. This enables adding new consumers without modifying publishers, independent scaling of producers and consumers, and async processing. Key design decisions: durable vs ephemeral subscriptions (do messages buffer when consumers are offline?), push vs pull delivery, and fan-out vs competing consumers (all subscribers get all messages vs one subscriber per message).",
+        "common_tradeoffs": [
+          "Fan-out subscriptions (every subscriber gets every message) vs competing consumers (messages distributed among a group — exactly one consumer per message)",
+          "Durable subscriptions (messages buffered during consumer downtime) vs ephemeral subscriptions (messages lost if no consumer is active)",
+          "Push delivery (low latency, server controls rate) vs pull delivery (consumer-controlled backpressure, batch reads)"
+        ],
+        "real_world_examples": [
+          "Google Cloud Pub/Sub handles billions of messages/day for YouTube analytics and event-driven services across GCP",
+          "AWS SNS uses fan-out to deliver notifications to SQS queues, Lambda functions, and HTTP endpoints simultaneously",
+          "Twitch uses Pub/Sub for real-time chat and stream events distributed to millions of concurrent viewers"
+        ],
+        "related_topics": ["Kafka vs RabbitMQ", "Event-Driven Architecture", "Dead Letter Queues", "Message Ordering"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "📢",
+              "scenario": "Your e-commerce platform processes 10K orders per minute. When an order is placed, 6 different services need to react: billing charges the card, inventory reserves stock, email sends confirmation, analytics records the event, fraud detection scans the order, and loyalty awards points. Right now, the order service directly calls each of these 6 services in sequence.",
+              "hint": "Think about what happens if you could have the order service 'announce' the event and let all 6 services independently listen for it — without the order service knowing who's listening..."
+            },
+            "back": {
+              "term": "Pub/Sub (Publish-Subscribe) Pattern",
+              "definition": "A messaging pattern where a publisher sends events to a topic without knowing who receives them, and subscribers independently consume events from the topic at their own pace.",
+              "example": "AWS SNS: an order service publishes an 'OrderPlaced' event to an SNS topic. SNS simultaneously fans it out to an SQS queue for billing, a Lambda for email, and another queue for analytics — all without the order service knowing about any of them.",
+              "tags": ["pub-sub", "event-driven", "decoupling"]
+            }
+          },
+          "hints": [
+            "The order service currently has to know about all 6 downstream services. What if it could just broadcast the event and let others listen?",
+            "Think about a radio broadcast — the station doesn't know who's tuned in, and listeners can join or leave without notifying the station.",
+            "Pub/Sub: the publisher emits to a topic; subscribers independently receive the event. Adding a 7th service requires no change to the publisher."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "A new article is published on your platform. 50K users have subscribed to the author and must each receive a push notification within 30 seconds. The publish event carries the article ID and author name. The notification service has no knowledge of the publishing service's internals.",
+            "optionA": {
+              "name": "Pub/Sub (e.g., Google Cloud Pub/Sub)",
+              "icon": "📡",
+              "desc": "Publisher emits once; broker fans out to all subscribers"
+            },
+            "optionB": {
+              "name": "Direct HTTP calls from publisher",
+              "icon": "📞",
+              "desc": "Publisher loops through all 50K subscriber endpoints"
+            },
+            "correct": "A",
+            "explanation": "Pub/Sub emits a single event to a topic; the broker handles fan-out to all 50K subscribers asynchronously in parallel. Direct HTTP calls would require the publishing service to maintain a registry of 50K endpoints, make 50K sequential or parallel HTTP calls (creating a thundering herd), and handle each failure independently. At 50K calls, even at 10ms per call with parallelism of 100, that's 5 seconds minimum — and a single notification service outage would require the publisher to implement retry logic for that subscriber. Pub/Sub offloads all of this to the broker."
+          },
+          "hints": [
+            "If the publisher makes 50K direct HTTP calls, what happens when 500 subscribers' endpoints are temporarily unavailable?",
+            "The publisher would need to know about every subscriber and handle delivery failures individually. What system removes this burden from the publisher?",
+            "Pub/Sub: the publisher emits once to a topic; the broker fans out to all 50K subscribers in parallel, handling retries and delivery guarantees independently."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Your platform processes payment jobs from a 'payment_tasks' topic. Two instances of a payment worker service (Worker A and Worker B) both subscribe to the topic. Each payment must be processed by EXACTLY ONE worker — not both.",
+            "optionA": {
+              "name": "Shared subscription (competing consumers)",
+              "icon": "⚔️",
+              "desc": "Both workers share one subscription; each message goes to one"
+            },
+            "optionB": {
+              "name": "Separate subscriptions per worker",
+              "icon": "📋",
+              "desc": "Each worker has its own subscription to the topic"
+            },
+            "correct": "A",
+            "explanation": "A shared subscription (called a 'consumer group' in Kafka, 'shared subscription' in Pulsar, or a single SQS queue fed by SNS) implements competing consumers — each message is delivered to exactly one worker. Creating separate subscriptions per worker causes fan-out: the broker delivers EVERY message to BOTH subscriptions, so both Worker A and Worker B receive and process the same payment — double-charging customers. Fan-out (separate subscriptions) is correct for notification/event propagation; competing consumers (shared subscription) is correct for work queues where each unit of work must be processed once."
+          },
+          "hints": [
+            "In most Pub/Sub systems, each subscription receives its own copy of every message. If both workers have separate subscriptions, what does each receive?",
+            "Think about the difference between 'all subscribers get all messages' (fan-out) vs 'subscribers compete for messages' (work queue). Which model prevents double-processing?",
+            "Shared subscription = competing consumers: messages are distributed among workers, each processed once. Separate subscriptions = fan-out: every worker gets every message — causing double-processing."
+          ]
+        },
+        {
+          "question_type": "mcq",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Your real-time bidding platform processes 500K bid events/second. Each bid must reach 3 independent analytics pipelines, a fraud detector, and a cache updater. The pipelines process at different speeds: analytics at 200ms/event, fraud at 50ms/event, cache at 5ms/event. A slow analytics pipeline must not block fraud detection.",
+            "options": [
+              {"id": "a", "text": "Synchronous HTTP fan-out: bid processor calls all 5 systems in parallel and waits for all to respond"},
+              {"id": "b", "text": "Single shared queue: all 5 systems compete for bid messages from one queue"},
+              {"id": "c", "text": "Pub/Sub with one topic and one independent subscription per system"},
+              {"id": "d", "text": "Batch file export every 30 seconds to S3 for downstream systems to poll"}
+            ],
+            "correctId": "c",
+            "explanation": "Independent subscriptions give each system its own message buffer, so the slow analytics pipeline (200ms) cannot block the fraud detector (50ms) or cache updater (5ms). Each system processes at its own rate with independent backpressure. Parallel HTTP fan-out at 500K QPS creates 2.5M outbound calls/sec and couples bid processing latency to the slowest downstream system. A shared queue distributes bids to competing consumers — each bid goes to only ONE system, so analytics, fraud, and cache never all receive the same bid. Batch export adds 30-second latency, unacceptable for real-time bidding."
+          },
+          "hints": [
+            "The core requirement is: each system gets every bid AND slow systems don't block fast systems. Which architecture provides both independently?",
+            "A shared queue means each bid goes to one consumer (competing consumers). But all 5 systems need every bid. Eliminate options that only deliver each message once.",
+            "Pub/Sub with one subscription per system: each subscription maintains its own queue. Analytics can be 10 seconds behind while fraud processes in real-time — completely independent."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for a message flowing through a durable Pub/Sub system (from publisher to subscriber with guaranteed delivery):",
+            "items": [
+              {"id": "a", "text": "Publisher creates an event payload and sends it to the named topic via SDK/API", "correctPos": 0},
+              {"id": "b", "text": "Pub/Sub broker persists the message to durable storage and assigns a message ID", "correctPos": 1},
+              {"id": "c", "text": "Broker identifies all active subscriptions registered to this topic", "correctPos": 2},
+              {"id": "d", "text": "Each subscription's queue receives a copy of the message for its consumers", "correctPos": 3},
+              {"id": "e", "text": "Subscriber receives message, processes it, and sends an acknowledgment to the broker", "correctPos": 4}
+            ],
+            "explanation": "The broker persists the message BEFORE delivering to subscriptions — this is what makes delivery durable. If the broker crashes between steps 1 and 3, the message survives in storage. Step 3 (identifying subscriptions) happens after persistence, not before — this is why adding a new subscription doesn't require republishing past messages. The acknowledgment in step 5 tells the broker it's safe to delete the message from that subscription's queue."
+          },
+          "hints": [
+            "Think about what happens first: the broker persists the message before it tries to deliver it — what would happen if it delivered first and then crashed?",
+            "Between persistence and delivery, the broker must know who to deliver to — but subscriptions are looked up dynamically, not hardcoded.",
+            "Order: publish → persist → identify subscriptions → fan-out copies → consumer ACK. Persistence before delivery is what enables the 'at-least-once' guarantee."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each Pub/Sub concept to its role in the messaging system:",
+            "pairs": [
+              {"left": "Topic", "right": "Named channel where publishers send events", "id": "to"},
+              {"left": "Subscription", "right": "Named interest group buffering messages for a consumer set", "id": "su"},
+              {"left": "Publisher", "right": "Service emitting events without knowing who receives them", "id": "pu"},
+              {"left": "Acknowledgment", "right": "Consumer signal confirming successful message processing", "id": "ac"}
+            ],
+            "explanation": "Topics and subscriptions are the two-layer structure of Pub/Sub: publishers write to topics (one event), subscriptions read from topics (fan-out copies). Publishers are decoupled from subscribers — neither knows the other exists. Acknowledgment is what tells the broker a message was processed; unacknowledged messages are redelivered after the ack deadline (typically 10-600 seconds depending on the system)."
+          },
+          "hints": [
+            "Start with Publisher — it's the entry point that emits events. What does it write to?",
+            "Topic and Subscription are easily confused: a Topic is the channel; a Subscription is a named 'view' of that channel for a specific consumer.",
+            "Topic → channel for events; Subscription → buffered view per consumer; Publisher → event emitter; Acknowledgment → delivery confirmation."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "senior",
+          "content": {
+            "scenario": "Your Pub/Sub topic receives 500K events/sec with 8 subscriptions. Subscription 7's consumer is slow — processing at 50K/sec, accumulating 450K events/sec of backlog. After 1 hour, Subscription 7 has a 1.6B message backlog (~1.6TB at 1KB/message). You use Google Cloud Pub/Sub. How does this slow subscription affect the other 7 subscriptions and the publisher?",
+            "optionA": {
+              "name": "Subscription 7 backlog is fully isolated — other subs and publisher are unaffected",
+              "icon": "🛡️",
+              "desc": "Each subscription has its own independent queue"
+            },
+            "optionB": {
+              "name": "Subscription 7 causes backpressure — broker slows delivery to all subscriptions",
+              "icon": "🐢",
+              "desc": "Slow subscription degrades the shared topic"
+            },
+            "correct": "A",
+            "explanation": "In Google Cloud Pub/Sub, each subscription maintains an independent message queue — Subscription 7's 1.6B message backlog has zero impact on Subscriptions 1-6 or on the publisher's 500K events/sec throughput. The broker persists messages per-subscription independently. The real concern is operational cost: at 1.6TB of unacknowledged messages, Pub/Sub storage billing applies (~$0.04/GB/month = ~$64/month for this backlog). More critically, if the topic's message retention window expires (default 7 days in GCP), unacknowledged messages older than 7 days are deleted — causing permanent data loss for Subscription 7. The alert should trigger consumer capacity scaling, not concern about other subscriptions."
+          },
+          "hints": [
+            "Think about what 'subscription' means structurally: does one subscription's queue depth affect another subscription's queue?",
+            "In a well-designed Pub/Sub system, subscriptions are isolated by design. What IS actually affected by a 1.6TB growing backlog?",
+            "Subscriptions are independent — other consumers are unaffected. But 1.6TB of unacknowledged messages incurs storage cost, and messages older than the retention window (7 days) are deleted — causing data loss for Subscription 7."
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "Event-Driven Architecture",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "An architectural style where services communicate by producing and consuming events rather than making direct synchronous calls to each other.",
+        "core_concept": "In EDA, a service emits an event describing something that happened (OrderPlaced, PaymentSucceeded) rather than issuing commands to other services. This creates temporal decoupling — the publisher doesn't wait for consumers — and spatial decoupling — the publisher doesn't know who is listening. The main challenges are managing eventual consistency (reads may lag writes), debugging distributed flows (no call stack), and handling distributed transactions (the Saga pattern). Event sourcing stores all state changes as events, making the event log the system of record.",
+        "common_tradeoffs": [
+          "Async events (high resilience, loose coupling, eventual consistency) vs synchronous HTTP (simpler debugging, strong consistency, tight coupling)",
+          "Event sourcing (full audit log, replay capability, complex querying) vs state-based storage (simple CRUD, no history, easier to query)",
+          "Choreography (services react independently to events) vs Orchestration (a central saga coordinator directs service calls)"
+        ],
+        "real_world_examples": [
+          "Netflix uses event-driven architecture for inter-service communication, emitting events to Kafka when content is uploaded or transcoded",
+          "Uber emits ride lifecycle events (RideRequested, DriverMatched, RideCompleted) consumed by billing, maps, and analytics independently",
+          "Amazon's retail platform uses events to propagate order state changes across hundreds of microservices without direct service-to-service coupling"
+        ],
+        "related_topics": ["Pub/Sub Pattern", "CQRS", "Dead Letter Queues", "Kafka vs RabbitMQ"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "⚡",
+              "scenario": "Your monolithic checkout service directly calls the inventory service, email service, billing service, and loyalty service in sequence. Adding a new compliance logging service requires modifying and redeploying the checkout service. When the email service is slow, checkout latency spikes. When billing is down, checkouts fail entirely.",
+              "hint": "Think about a model where checkout just announces 'an order happened' — and each downstream service independently decides what to do with that announcement..."
+            },
+            "back": {
+              "term": "Event-Driven Architecture (EDA)",
+              "definition": "An architectural pattern where services communicate by emitting events to a message bus rather than calling each other directly, achieving loose coupling and independent scalability.",
+              "example": "Uber's checkout service emits a 'RideCompleted' event to Kafka. Billing, ratings, loyalty, and analytics all subscribe independently — adding a new service requires no change to the ride service.",
+              "tags": ["event-driven", "decoupling", "microservices"]
+            }
+          },
+          "hints": [
+            "The problem is direct coupling — checkout calls each service and waits. What if it just recorded the fact that something happened and moved on?",
+            "Think about the difference between 'checkout tells billing to charge' (synchronous command) vs 'checkout announces OrderPlaced and billing acts on it' (event).",
+            "Event-Driven Architecture: services emit events describing what happened. Other services subscribe and react independently — no direct call, no waiting, no coupling."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You're designing an order placement system processing 100K orders/day. When an order is placed, inventory, email, billing, and loyalty must all react. A new analytics service is launching next month and needs to receive the same event. The product team wants zero changes to the order service when adding new consumers.",
+            "optionA": {
+              "name": "Event-Driven (emit OrderPlaced event)",
+              "icon": "⚡",
+              "desc": "Order service emits event; consumers subscribe independently"
+            },
+            "optionB": {
+              "name": "Orchestrated HTTP (order service calls each)",
+              "icon": "📞",
+              "desc": "Order service explicitly calls each downstream service"
+            },
+            "correct": "A",
+            "explanation": "Event-driven architecture lets the analytics service subscribe to OrderPlaced events without any change to the order service — it's fully extensible. HTTP orchestration requires the order service to be modified, tested, and redeployed every time a new consumer is added. Additionally, if the loyalty service is slow at 100K orders/day, synchronous HTTP blocks the order response; async events let loyalty process at its own pace. The event bus also provides natural buffering if a downstream service is temporarily unavailable."
+          },
+          "hints": [
+            "With orchestrated HTTP, where does the code change live when you add a new downstream service? With EDA, where does it change?",
+            "Think about deployment independence: can the analytics team deploy their service without coordinating with the order service team?",
+            "EDA: new services subscribe to existing events — zero changes to the order service. HTTP orchestration: the order service must be updated for every new consumer."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "senior",
+          "content": {
+            "scenario": "Your event-driven payment system uses Kafka with at-least-once delivery. The billing service processes PaymentProcessed events and calls an external bank API. During a 15-minute outage, 8K events accumulated in the billing service's consumer group. When the service recovers, all 8K events are replayed. The bank API has no idempotency key support.",
+            "optionA": {
+              "name": "Replay all 8K events immediately on recovery",
+              "icon": "⏩",
+              "desc": "Process all queued events as fast as possible"
+            },
+            "optionB": {
+              "name": "Deduplicate via DB check before each bank API call",
+              "icon": "🔍",
+              "desc": "Check if payment was already processed before calling bank"
+            },
+            "correct": "B",
+            "explanation": "At-least-once delivery guarantees each event is delivered at least once — on recovery, all 8K unacknowledged events will be replayed. Without deduplication, each replayed event would trigger a duplicate bank API call, causing double-charges. Since the bank API has no idempotency key support, the only protection is a deduplication table: before calling the bank, check if payment_id was already processed. If yes, skip the API call and ACK the message. Replaying 8K events immediately (Option A) without deduplication causes 8K duplicate charges."
+          },
+          "hints": [
+            "At-least-once delivery means messages are replayed on failure. What happens when a billing event is replayed and the bank API has already processed it?",
+            "The bank API can't detect duplicates itself — that responsibility falls on the consumer. What's the simplest way to track which payments have already been submitted?",
+            "A deduplication table (payment_id → processed_at) lets the billing service check before calling the bank: if payment_id already exists, skip the API call and just ACK the Kafka message."
+          ]
+        },
+        {
+          "question_type": "mcq",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "After a successful payment, your checkout flow needs to: reserve inventory, send a confirmation email, and award loyalty points. Payment must succeed before any of these run, but inventory, email, and loyalty can execute concurrently. A transient failure in loyalty points should not roll back the payment.",
+            "options": [
+              {"id": "a", "text": "Synchronous HTTP chain: payment service calls inventory, then email, then loyalty in sequence — roll back payment if any fail"},
+              {"id": "b", "text": "Event-driven: emit PaymentSucceeded event; inventory, email, and loyalty each subscribe independently and retry on failure"},
+              {"id": "c", "text": "Synchronous HTTP fan-out: payment service calls all three in parallel and waits for all to succeed before confirming to the customer"},
+              {"id": "d", "text": "Two-phase commit (2PC) across payment, inventory, email, and loyalty services"}
+            ],
+            "correctId": "b",
+            "explanation": "Emitting PaymentSucceeded lets inventory, email, and loyalty each process independently and retry their own failures — a loyalty service outage doesn't affect the payment confirmation or inventory reservation. Option A creates sequential latency and rolls back payment on loyalty failure, which violates the requirement. Option C couples payment latency to the slowest of three services and creates a partial failure problem (what if 2 of 3 succeed?). 2PC across 4 services is extremely slow and brittle — if the coordinator fails during phase 2, all services block indefinitely."
+          },
+          "hints": [
+            "The requirement says loyalty failure should NOT affect payment. Which architecture prevents a loyalty failure from propagating back to the payment step?",
+            "Parallel HTTP fan-out still blocks the payment response until all three services respond. What architecture lets payment complete before the downstream work starts?",
+            "Async events: PaymentSucceeded is emitted after payment; each subscriber independently retries failures without affecting the payment confirmation sent to the customer."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for the Saga pattern handling a failed distributed transaction (order placement with inventory and payment):",
+            "items": [
+              {"id": "a", "text": "Order service emits OrderPlaced event to the event bus", "correctPos": 0},
+              {"id": "b", "text": "Inventory service receives event, reserves stock, emits StockReserved event", "correctPos": 1},
+              {"id": "c", "text": "Payment service receives StockReserved, attempts charge, emits PaymentFailed event", "correctPos": 2},
+              {"id": "d", "text": "Inventory service receives PaymentFailed and emits StockReleased compensating event", "correctPos": 3},
+              {"id": "e", "text": "Order service receives StockReleased and marks the order as Cancelled", "correctPos": 4}
+            ],
+            "explanation": "The Saga pattern coordinates distributed transactions through a chain of events and compensating events — no 2PC required. The critical insight is that compensation flows backwards: when payment fails (step 3), inventory must undo its reservation (step 4), and only then can the order be cancelled (step 5). Compensation must happen in reverse order of the original operations to ensure consistent state. Steps 3 and 4 are commonly confused — PaymentFailed is emitted by the payment service, not the inventory service."
+          },
+          "hints": [
+            "Think about what must happen before payment can be attempted — you can't charge without knowing stock is reserved.",
+            "When payment fails, who needs to react first? The service that already committed a change must undo it before the order can be cancelled.",
+            "Order: emit → reserve → fail payment → release stock (compensating) → cancel order. Compensation flows in reverse order of the original operations."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each event-driven architecture pattern to its description:",
+            "pairs": [
+              {"left": "Event Sourcing", "right": "Store state changes as an immutable, replayable event log", "id": "ev"},
+              {"left": "Saga Pattern", "right": "Coordinate distributed transactions via compensating events", "id": "sa"},
+              {"left": "Choreography", "right": "Services react to events independently with no central coordinator", "id": "ch"},
+              {"left": "Orchestration", "right": "Central saga coordinator explicitly directs each service step", "id": "or"}
+            ],
+            "explanation": "Event Sourcing and Sagas are complementary: sourcing stores every state change as an event (making the log the source of truth), while Sagas manage multi-service workflows using those events. Choreography vs Orchestration is the key design choice within Sagas: choreography is decentralized (each service reacts to events and emits new ones), orchestration uses a central coordinator that calls each service step-by-step. Choreography is more resilient but harder to visualize; orchestration is easier to debug but creates a single point of failure."
+          },
+          "hints": [
+            "Start with Event Sourcing — it's about storage, not coordination. Think of a bank ledger where you store every transaction, not just the current balance.",
+            "Choreography vs Orchestration: in choreography, no single service is 'in charge'. In orchestration, there's a coordinator. Which pattern has a central brain?",
+            "Event Sourcing → immutable event log; Saga → distributed transaction coordination; Choreography → decentralized event reactions; Orchestration → central coordinator."
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "CQRS",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "Command Query Responsibility Segregation (CQRS) is a pattern that separates the write model (commands) from the read model (queries), allowing each to be optimized independently.",
+        "core_concept": "In a standard CRUD system, the same data model handles both writes and reads. At high read-to-write ratios (e.g., 100:1) with complex query patterns (multi-field filters, joins, aggregations), this causes contention. CQRS splits the system: commands write to a normalized, consistent write store; queries read from a denormalized, optimized read store updated asynchronously via events. The trade-off is eventual consistency between the stores and added operational complexity. CQRS is most powerful when combined with Event Sourcing, where events are the source of truth and the read model is a materialized projection.",
+        "common_tradeoffs": [
+          "CQRS (independent scaling of reads/writes, complex setup) vs unified CRUD (simple, harder to optimize at scale)",
+          "Eventual consistency in read models (fast reads, stale data possible) vs strong consistency (slower, read from write store directly)",
+          "Event sourcing with CQRS (full audit history, replay capability) vs snapshot-based state (simpler storage, no history)"
+        ],
+        "real_world_examples": [
+          "LinkedIn uses CQRS for its feed generation: writes go to a normalized store, reads come from a pre-computed feed cache updated asynchronously",
+          "Microsoft's e-commerce samples in Azure architecture center demonstrate CQRS for order management with separate read stores for reporting",
+          "Axon Framework (used by many fintech companies) implements CQRS + Event Sourcing for financial transaction systems"
+        ],
+        "related_topics": ["Event-Driven Architecture", "Event Sourcing", "Database Sharding", "Pub/Sub Pattern"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "✂️",
+              "scenario": "Your social media app's feed query joins 5 tables — users, follows, posts, likes, and media — for every page load. The feed is read 50K times per second but written to only 500 times per second. Your primary database is at 95% CPU, almost entirely from read queries.",
+              "hint": "Think about what happens if reads and writes used completely separate data stores, each optimized for their specific access pattern — instead of one database doing both..."
+            },
+            "back": {
+              "term": "CQRS (Command Query Responsibility Segregation)",
+              "definition": "A pattern that routes write operations (commands) to a normalized write store and read operations (queries) to a separate, denormalized read store, allowing each to be independently scaled and optimized.",
+              "example": "LinkedIn's feed: new posts are written to a normalized PostgreSQL store (commands), but the feed is read from a pre-computed Redis cache updated asynchronously via events — eliminating the expensive 5-table join from the read path.",
+              "tags": ["cqrs", "read-write-separation", "scalability"]
+            }
+          },
+          "hints": [
+            "The read load (50K QPS) vastly outnumbers the write load (500 QPS). What if they used separate systems, each optimized for one operation?",
+            "The 5-table join is the bottleneck — but it's only needed on reads. What if the read store pre-computed and stored the joined result?",
+            "CQRS: commands go to a normalized write DB (ensuring consistency); queries go to a denormalized read store (pre-joined, fast). They're kept in sync via events."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Your e-commerce catalog has 10M products. Writes (admin price/stock updates) run at 200 writes/sec. Reads (customer search with category, price range, brand, and rating filters) run at 80K QPS. Your PostgreSQL database is at 90% CPU and p99 search latency is 800ms.",
+            "optionA": {
+              "name": "CQRS with Elasticsearch read store",
+              "icon": "🔍",
+              "desc": "Writes to PostgreSQL; reads from Elasticsearch"
+            },
+            "optionB": {
+              "name": "PostgreSQL read replicas with composite indexes",
+              "icon": "📚",
+              "desc": "Scale reads with replicas; add multi-column indexes"
+            },
+            "correct": "A",
+            "explanation": "Elasticsearch is purpose-built for faceted search with multiple simultaneous filter dimensions — it handles category, price range, brand, and rating filters via inverted indexes in a single query at <50ms. PostgreSQL read replicas with composite indexes still require B-tree scans that can't efficiently serve all filter combinations simultaneously; a query on (category, price, brand, rating) requires either a separate index per combination or a full table scan. At 80K QPS with 10M products and 4 filter dimensions, Elasticsearch scales horizontally and hits <50ms p99. Read replicas reduce write load on primary but don't solve the query efficiency problem."
+          },
+          "hints": [
+            "PostgreSQL's B-tree indexes are efficient for one or two dimensions. What happens when customers filter by 4 dimensions simultaneously?",
+            "Read replicas copy the write store's schema — the search query is still slow even on a replica. What store is designed specifically for multi-dimensional filtering?",
+            "Elasticsearch uses inverted indexes that efficiently combine multiple filters. CQRS lets you choose the best storage technology for each access pattern independently."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "A junior engineer proposes applying CQRS to your internal blog platform. The platform has 200 users, 500 posts, and 2K page views/day. Write and read loads are both trivial — a single PostgreSQL instance runs at 5% CPU.",
+            "optionA": {
+              "name": "Apply CQRS with separate read/write stores",
+              "icon": "✂️",
+              "desc": "Event pipeline syncs write store to read store"
+            },
+            "optionB": {
+              "name": "Keep unified CRUD with single database",
+              "icon": "🗄️",
+              "desc": "One PostgreSQL instance handles all reads and writes"
+            },
+            "correct": "B",
+            "explanation": "CQRS adds significant operational complexity: you need two data stores, an event pipeline to sync them (handling failures, ordering, and eventual consistency), and two separate data models to maintain. At 2K page views/day on a 5% CPU database, this complexity delivers zero performance benefit. CQRS is justified when read and write patterns are fundamentally different at scale — typically diverging access patterns at 10K+ QPS reads or complex query shapes that can't be served by the write store. Premature CQRS is a well-known antipattern that increases maintenance burden and introduces consistency bugs without any user-visible improvement."
+          },
+          "hints": [
+            "CQRS introduces a second data store, an event pipeline, and eventual consistency. What performance problem does it solve here?",
+            "At 5% CPU and 2K page views/day, the system has no scaling problem. What principle applies when a solution adds complexity without solving a problem?",
+            "CQRS is a tool for specific scaling problems — diverging read/write patterns at high load. Applied prematurely, it creates operational burden without benefit. CRUD suffices here."
+          ]
+        },
+        {
+          "question_type": "mcq",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You're building a financial ledger system. Every transaction is a credit or debit. Regulators require the complete transaction history for 7 years. Real-time dashboards show account balances at 200K QPS. Transaction writes occur at 5K/sec. Recomputing balances from scratch on every read is not feasible.",
+            "options": [
+              {"id": "a", "text": "Store current balance in a single column; update it atomically with each transaction using database transactions"},
+              {"id": "b", "text": "Use CQRS with event sourcing: each transaction is an immutable event; balance is a materialized view updated from events"},
+              {"id": "c", "text": "Cache account balances in Redis; invalidate and recompute on each new transaction"},
+              {"id": "d", "text": "Use a read replica of the transactions table; dashboards run SQL SUM() to compute balance in real-time"}
+            ],
+            "correctId": "b",
+            "explanation": "CQRS with event sourcing is the ideal pattern for financial ledgers: every debit/credit is an immutable event (the source of truth), enabling 7-year audit history and point-in-time reconstruction. The balance is a materialized projection updated incrementally as events arrive — eliminating expensive SUM() queries. This handles 200K QPS reads by serving pre-computed balances from the read store. Option A loses transaction history (regulators require it). Option C loses the audit log and risks cache invalidation bugs on concurrent transactions. Option D requires SUM() across the full 7-year history per balance request — potentially millions of rows per query at 200K QPS."
+          },
+          "hints": [
+            "The regulator requires the full 7-year history. Which option stores every transaction as an immutable record you can replay?",
+            "At 200K QPS, recomputing a SUM() over years of transactions per request is infeasible. Which option pre-computes the balance and serves it directly?",
+            "Event sourcing: transactions are immutable events (audit trail). CQRS: balance is a materialized view (fast reads). Together they satisfy both the compliance and performance requirements."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for a CQRS write command propagating to the read store (a user follows another user, updating follower count):",
+            "items": [
+              {"id": "a", "text": "Client sends FollowUser command to the write API", "correctPos": 0},
+              {"id": "b", "text": "Write model validates the command and persists the Follow relationship to the write database", "correctPos": 1},
+              {"id": "c", "text": "Write model publishes a UserFollowed event to the message bus", "correctPos": 2},
+              {"id": "d", "text": "Read model projection handler consumes the event and increments follower count in the read store", "correctPos": 3},
+              {"id": "e", "text": "Subsequent read requests return the updated follower count from the read store", "correctPos": 4}
+            ],
+            "explanation": "The command goes to the write model first (steps 1-2), then an event propagates the change to the read model (steps 3-4). This means reads may briefly lag writes — a user who just followed someone might not see the updated count for milliseconds to seconds (eventual consistency). Step 3 (event publishing) must happen after the write commits, not before — if the write fails, the event must not be published. This is why transactional outbox pattern is used in production: the event is stored in the same DB transaction as the write, then published by a background process."
+          },
+          "hints": [
+            "Commands always go to the write model first. What happens to the write model after it successfully saves the data?",
+            "Between the write completing and the read store updating, there's an event that travels through a message bus. What triggers the read store update?",
+            "Order: command → write store → publish event → projection handler updates read store → reads see new data. The read store lags the write store by the event propagation time."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each CQRS component to its role:",
+            "pairs": [
+              {"left": "Command", "right": "Write instruction that changes system state", "id": "cm"},
+              {"left": "Query", "right": "Read request that returns data without side effects", "id": "qr"},
+              {"left": "Projection", "right": "Read-optimized view built by processing events", "id": "pr"},
+              {"left": "Event Store", "right": "Append-only log of all state-change events", "id": "es"}
+            ],
+            "explanation": "Commands and Queries are the two sides of the CQRS split — commands mutate state, queries don't. Projections are the mechanism that keeps the read store up-to-date by subscribing to events from the write model and maintaining a denormalized view. The Event Store is the source of truth in Event Sourcing systems — unlike a traditional database that stores current state, the event store stores the sequence of changes, from which any past state can be reconstructed."
+          },
+          "hints": [
+            "Command and Query are the C and Q of CQRS — one writes, one reads. Which does which?",
+            "Projection is easily confused with a database view. A SQL view computes on the fly; a projection is pre-computed and stored, updated by events.",
+            "Command → writes; Query → reads; Projection → pre-computed read model from events; Event Store → append-only source of truth."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "senior",
+          "content": {
+            "scenario": "Your CQRS system's Kafka-based event pipeline fails for 6 hours. During the outage, 2M write commands are processed and persisted to the write store, but no events propagate to the read store (Elasticsearch). The read store is 6 hours stale. When the pipeline recovers, how should you handle the 2M pending events?",
+            "optionA": {
+              "name": "Replay all 2M events at maximum Kafka consumer throughput immediately",
+              "icon": "⚡",
+              "desc": "Process backlog as fast as possible to minimize staleness"
+            },
+            "optionB": {
+              "name": "Replay with controlled rate limiting, monitor Elasticsearch health, validate consistency before resuming",
+              "icon": "🎛️",
+              "desc": "Gradual replay to prevent read store overload"
+            },
+            "correct": "B",
+            "explanation": "Replaying 2M events at maximum throughput risks overwhelming Elasticsearch with a write surge — indexing 2M documents simultaneously can cause index refresh queue saturation, circuit breakers to trip, and heap pressure leading to OOM. At typical Elasticsearch indexing throughput of ~10K-50K docs/sec, replaying 2M documents at max speed takes 40 seconds to 3 minutes — but a cold Elasticsearch cluster hit with maximum write load often degrades or crashes. Controlled replay at 80% capacity allows the cluster to handle both catch-up indexing and live query traffic. After replay completes, validate sample records against the write store before marking the read store as healthy and routing production traffic back."
+          },
+          "hints": [
+            "Elasticsearch is serving live query traffic while you're replaying 2M events. What happens to its query latency if you flood it with maximum indexing throughput simultaneously?",
+            "Elasticsearch's indexing throughput is typically 10K-50K docs/sec under normal conditions. What happens when you send 100K+ docs/sec to a cluster also serving search queries?",
+            "Controlled replay at 80% capacity: the cluster handles catch-up indexing without OOM or circuit breaker trips, while queries remain responsive. Validate consistency before re-enabling full traffic."
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "Dead Letter Queues",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "A Dead Letter Queue (DLQ) is a secondary queue that captures messages which could not be successfully processed after exhausting a configured number of retry attempts.",
+        "core_concept": "Without a DLQ, a poison message (malformed payload, unexpected format, or triggering a recurring downstream error) will either block the main queue indefinitely or be silently dropped. The DLQ quarantines these messages for inspection and manual replay, keeping the main queue flowing. Key design decisions include: maxReceiveCount (how many retries before DLQ), DLQ monitoring/alerting, and replay strategy after the root cause is fixed. DLQs are a critical observability tool — their depth indicates production failure rates.",
+        "common_tradeoffs": [
+          "Low maxReceiveCount (fast DLQ routing, may discard recoverable messages) vs High maxReceiveCount (more retries for transient errors, slower DLQ detection of permanent errors)",
+          "Automatic DLQ replay on schedule (faster recovery) vs Manual replay after human review (safer, avoids re-flooding with still-broken messages)",
+          "Single DLQ for all queues (easier to monitor) vs Per-queue DLQs (easier to diagnose source, standard AWS SQS pattern)"
+        ],
+        "real_world_examples": [
+          "AWS SQS has built-in DLQ support via redrive policy — configure maxReceiveCount and SQS automatically routes failed messages after N retries",
+          "Apache Kafka implements DLQ via a separate topic (e.g., 'orders-dlq') where consumer applications route unprocessable messages",
+          "Azure Service Bus supports dead-lettering with reason codes, enabling automatic routing of messages with expired TTL or max delivery count exceeded"
+        ],
+        "related_topics": ["Exactly-Once Delivery", "Kafka vs RabbitMQ", "Pub/Sub Pattern", "Event-Driven Architecture"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "📮",
+              "scenario": "Your payment processor receives messages from a queue. One message has a malformed JSON payload — the customerId field is missing. Processing fails. The message is retried 3 times, fails each time, and then... continues to block the queue, causing all subsequent payments to wait.",
+              "hint": "Think about what hospitals do with patients who can't be treated in the ER — they're moved to a different area so the ER keeps functioning. What's the messaging equivalent?"
+            },
+            "back": {
+              "term": "Dead Letter Queue (DLQ)",
+              "definition": "A secondary queue that receives messages which fail processing after a configured maximum number of retries, quarantining poison messages so the main queue continues to flow.",
+              "example": "AWS SQS: after 3 failed processing attempts, a malformed payment message is automatically moved to 'payments-dlq'. Engineers inspect it, fix the bug in the consumer, then replay the message from the DLQ.",
+              "tags": ["dlq", "error-handling", "messaging"]
+            }
+          },
+          "hints": [
+            "A message that fails every retry will keep retrying forever, wasting resources. What mechanism isolates permanently-failing messages from the healthy ones?",
+            "Think about a quarantine zone: messages that can't be processed go somewhere safe for inspection rather than blocking the main flow.",
+            "A Dead Letter Queue captures messages after maxReceiveCount retries. The main queue keeps processing healthy messages; engineers inspect and replay DLQ messages after fixing the root cause."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Your order processing queue handles 100K messages/day. About 0.2% of messages (200/day) fail due to malformed payloads — a bug in an upstream service sends wrong field names. These messages will never succeed with the current consumer code, regardless of how many times they're retried.",
+            "optionA": {
+              "name": "Dead Letter Queue (maxReceiveCount=3)",
+              "icon": "📮",
+              "desc": "Move failed messages to DLQ after 3 attempts"
+            },
+            "optionB": {
+              "name": "Exponential Backoff (retry for up to 24 hours)",
+              "icon": "⏱️",
+              "desc": "Retry with increasing delays, up to 24 hours"
+            },
+            "correct": "A",
+            "explanation": "Malformed payloads are permanent failures — no amount of retrying will fix a missing field. Exponential backoff only helps with transient failures (network timeouts, rate limits). After 24 hours of retrying a permanently-broken message, the consumer has wasted resources and the message is still unprocessed. A DLQ with maxReceiveCount=3 routes the message to the DLQ after 3 attempts (~3 seconds), keeps the queue flowing, and gives engineers a clear signal: 200 messages in the DLQ = upstream bug. The DLQ also provides a replay mechanism once the upstream bug is fixed."
+          },
+          "hints": [
+            "If the payload is malformed, will retrying it 24 hours later produce a different result? What type of error is this — transient or permanent?",
+            "Exponential backoff is designed for transient failures where the error might resolve itself. What's the right tool for permanent, unrecoverable failures?",
+            "DLQ after 3 retries quarantines permanently-failed messages in seconds. Exponential backoff wastes 24 hours retrying something that will never succeed."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Last night, your inventory service's downstream database was unavailable for 2 hours. During the outage, 40K inventory update messages were moved to the DLQ. The database is now healthy and a fix is deployed. You need to replay these 40K messages.",
+            "optionA": {
+              "name": "Manual replay after verifying fix",
+              "icon": "👷",
+              "desc": "Engineer confirms database health then replays DLQ"
+            },
+            "optionB": {
+              "name": "Automatic DLQ replay every 30 minutes",
+              "icon": "🔄",
+              "desc": "Scheduled job moves DLQ messages back to main queue"
+            },
+            "correct": "A",
+            "explanation": "Automatic replay without human verification risks moving 40K messages back to the main queue before the fix is confirmed — if the database is still degraded, you'd immediately re-populate the DLQ and lose the retry budget. For a database outage (recoverable failure), the correct flow is: confirm database health → confirm fix is deployed → verify with a test message → replay in batches. Automatic replay is appropriate when configured for specific transient error codes (e.g., HTTP 429 rate limit), not as a blanket DLQ replay strategy. Uncontrolled automatic replay can also create thundering herd on the recovered database."
+          },
+          "hints": [
+            "What's the risk of automatically replaying 40K messages before confirming the database is healthy and the fix is working?",
+            "If the auto-replay fires before the fix is deployed, what happens to those 40K messages? Do they go back to the DLQ again?",
+            "Manual replay: engineer confirms fix → test with one message → replay in batches. This prevents re-flooding a partially-recovered system and exhausting the retry budget."
+          ]
+        },
+        {
+          "question_type": "mcq",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Your SQS-based payment processor deployed a buggy version that throws NullPointerException on 3% of messages. The bug is caught 20 minutes after deployment. Your DLQ (maxReceiveCount=5) has accumulated 1,200 failed payment messages. What is the correct sequence of actions?",
+            "options": [
+              {"id": "a", "text": "Immediately redrive all 1,200 DLQ messages back to the main queue so they process as quickly as possible"},
+              {"id": "b", "text": "Roll back or fix the buggy deployment, verify with a test message, then replay the DLQ in batches"},
+              {"id": "c", "text": "Delete all 1,200 DLQ messages to prevent any risk of double-processing"},
+              {"id": "d", "text": "Increase maxReceiveCount to 20 so messages get more retries before going to the DLQ"}
+            ],
+            "correctId": "b",
+            "explanation": "Redriving 1,200 messages while the buggy version is still deployed moves them from the DLQ back to the main queue, where they immediately fail again (same bug) — you've now consumed their retry budget and they end up in the DLQ again, this time potentially unrecoverable. The correct order: fix → test → replay. Deleting DLQ messages destroys payment data — each failed message represents a customer's payment intent. Increasing maxReceiveCount extends the retry window but doesn't fix the root cause; the messages will still fail on every attempt until the code is fixed."
+          },
+          "hints": [
+            "If the buggy code is still deployed, what happens when you replay the 1,200 DLQ messages back to the main queue?",
+            "Deleting payment messages means those payments are permanently lost. What's the financial and customer impact of that?",
+            "Fix first, verify with one message, then replay in batches: rollback (or deploy fix) → confirm it works → gradually redrive DLQ messages → monitor error rate."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for the lifecycle of a message that ends up in a Dead Letter Queue:",
+            "items": [
+              {"id": "a", "text": "Producer sends an order message to the main SQS queue", "correctPos": 0},
+              {"id": "b", "text": "Consumer pulls the message and processing fails due to a parsing error", "correctPos": 1},
+              {"id": "c", "text": "Message becomes invisible for the visibility timeout period, then reappears in the queue", "correctPos": 2},
+              {"id": "d", "text": "maxReceiveCount (e.g., 3) is reached; SQS automatically moves message to the DLQ", "correctPos": 3},
+              {"id": "e", "text": "Engineer inspects the DLQ, identifies the root cause, fixes the consumer, then replays messages", "correctPos": 4}
+            ],
+            "explanation": "The visibility timeout (step 3) is what enables retries without message deletion — the message is hidden from other consumers during processing and reappears if not acknowledged within the timeout. Steps 2 and 3 repeat until maxReceiveCount is reached. The transition to DLQ (step 4) is automatic in AWS SQS via the redrive policy — no application code required. Many teams skip step 5 and don't monitor their DLQ, causing messages to expire (default SQS retention: 4 days) and payment data to be permanently lost."
+          },
+          "hints": [
+            "When processing fails, the message doesn't immediately retry — it becomes invisible for a timeout period first. Why is this important?",
+            "The consumer doesn't explicitly 'send' the message to the DLQ — what configuration makes this happen automatically?",
+            "Order: produce → fail → invisible timeout → retry (repeat 2-3) → maxReceiveCount exceeded → auto-move to DLQ → engineer replay after fix."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each DLQ-related configuration to its definition:",
+            "pairs": [
+              {"left": "maxReceiveCount", "right": "Number of delivery attempts before routing to DLQ", "id": "mr"},
+              {"left": "Visibility Timeout", "right": "Duration a message is hidden from other consumers during processing", "id": "vt"},
+              {"left": "Redrive Policy", "right": "Configuration linking source queue to its Dead Letter Queue", "id": "rp"},
+              {"left": "Message Retention", "right": "Maximum time a message stays in the queue before automatic deletion", "id": "mr2"}
+            ],
+            "explanation": "These four settings together define the failure handling behavior. maxReceiveCount and Redrive Policy work together — you can't have one without the other. Visibility Timeout determines the retry delay: if set too short, a slow-but-succeeding consumer gets its message retried by another consumer while still processing (causing duplicates). Message Retention is often overlooked — if DLQ retention is shorter than the time to detect and fix the issue, messages expire before replay, losing data permanently. AWS recommends setting DLQ retention to the maximum (14 days for SQS)."
+          },
+          "hints": [
+            "Start with Visibility Timeout — it's what prevents two consumers from processing the same message simultaneously during a retry.",
+            "maxReceiveCount and Redrive Policy are paired: the count determines when, the policy determines where (which DLQ). Don't confuse them.",
+            "maxReceiveCount → retry limit; Visibility Timeout → processing hide time; Redrive Policy → DLQ routing config; Message Retention → expiry before auto-delete."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "senior",
+          "content": {
+            "scenario": "A bad deployment causes 100% of payment messages to fail. Your SQS queue has maxReceiveCount=10 and visibility timeout=30 seconds. Within 90 minutes, 200K messages have cycled through all 10 retries and moved to the DLQ. Your main queue is now empty. Engineering is alerted. What critical operational risk does this scenario reveal?",
+            "optionA": {
+              "name": "The DLQ itself fills up and starts dropping messages",
+              "icon": "💥",
+              "desc": "DLQ has no overflow protection"
+            },
+            "optionB": {
+              "name": "The 90-minute retry storm exhausted all retry attempts, making the DLQ the last recovery point",
+              "icon": "⏰",
+              "desc": "Retry budget consumed before engineers could intervene"
+            },
+            "correct": "B",
+            "explanation": "SQS DLQs don't have a message limit — they won't drop messages. The critical risk is that all 200K messages exhausted their 10-retry budget in 90 minutes (30-second visibility timeout × 10 retries = 5 minutes per message, then DLQ). Engineers now have exactly one chance to replay them correctly — if the DLQ replay also fails (e.g., fix isn't deployed), there's no retry budget left; messages stay in the DLQ until manually handled or until the retention window expires. The operational lesson: lower maxReceiveCount (e.g., 3) routes messages to DLQ faster, preserving the retry budget for when the fix is ready. High maxReceiveCount (10) creates false hope — it extends the retry window but all retries still fail against a broken consumer, just more slowly."
+          },
+          "hints": [
+            "SQS DLQs are just regular SQS queues — they don't have a capacity limit. So what's the risk that 200K messages in the DLQ represents?",
+            "After 10 failed retries, messages are in the DLQ with no more retry budget. What happens when you try to fix and replay — how many more attempts do they get?",
+            "Messages in the DLQ have spent their retry budget. Replay is now manual — if replay fails again (fix not working), messages stay in DLQ until manually handled. Lower maxReceiveCount = faster DLQ routing = more intervention time before retry exhaustion."
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "Exactly-Once Delivery",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "Exactly-once delivery is the guarantee that each message is processed by a consumer exactly once — neither lost (at-least-once) nor delivered twice (at-most-once).",
+        "core_concept": "Exactly-once is the hardest delivery guarantee in distributed systems. At-least-once is easy (retry on failure, accept duplicates); at-most-once is easy (no retry, accept loss). Exactly-once requires either: idempotent consumers (check if already processed before acting, making duplicate processing harmless), or distributed transactions (Kafka's transactional API for read-process-write atomicity within Kafka). The key interview insight: Kafka EOS (Exactly-Once Semantics) only covers the Kafka → Kafka path — external side effects (database writes, API calls) require idempotency keys or deduplication tables.",
+        "common_tradeoffs": [
+          "Idempotent consumer + deduplication table (works across all systems, adds DB round-trip) vs Kafka EOS transactions (atomic within Kafka, ~25% throughput overhead, limited to Kafka ecosystem)",
+          "At-least-once + idempotency (simpler broker config, application bears deduplication responsibility) vs Exactly-once (complex protocol, broker bears responsibility)",
+          "Deduplication window (bounded history, eventual re-processing risk) vs Persistent deduplication log (no re-processing risk, unbounded storage growth)"
+        ],
+        "real_world_examples": [
+          "Stripe uses idempotency keys on all payment API calls — retrying a payment with the same key never double-charges",
+          "Kafka's transactional producer API is used by Confluent customers for financial streaming pipelines requiring exactly-once processing",
+          "Apache Flink achieves exactly-once for stream processing via distributed snapshots (Chandy-Lamport algorithm) without requiring broker-level transactions"
+        ],
+        "related_topics": ["Dead Letter Queues", "Kafka vs RabbitMQ", "Stream Processing", "Message Ordering"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "🎯",
+              "scenario": "Your payment service reads transfer requests from a Kafka queue. The service crashes mid-processing and restarts. Should it retry the last message? If it retries, the customer might be charged twice. If it doesn't retry, the charge might be lost entirely. You need to guarantee the charge happens exactly once.",
+              "hint": "Think about what happens if processing is designed so that doing it twice produces the same result as doing it once — would retrying still be a problem?"
+            },
+            "back": {
+              "term": "Exactly-Once Delivery",
+              "definition": "The guarantee that each message is processed exactly once — achieved through idempotent consumers (deduplication) or distributed transactions, since neither brokers alone nor retry logic alone can ensure this.",
+              "example": "Stripe's payment API accepts an idempotency key with each request. If a charge request is retried with the same key (due to a network timeout), Stripe returns the original charge result instead of creating a duplicate — exactly-once processing without distributed transactions.",
+              "tags": ["exactly-once", "idempotency", "messaging"]
+            }
+          },
+          "hints": [
+            "At-least-once delivery retries on failure (messages may be processed twice). At-most-once doesn't retry (messages may be lost). What's in between?",
+            "Instead of preventing retries, what if processing the same message twice was harmless? That's idempotency — designing operations so duplicate execution has no additional effect.",
+            "Exactly-once = at-least-once delivery + idempotent consumer. Retry freely, but track processed IDs and skip duplicates."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Your payment service consumes Kafka messages and calls a bank transfer API. The service crashes occasionally, causing the last 5-10 messages to be replayed on restart. The bank API supports idempotency keys. You process 500 payments/minute.",
+            "optionA": {
+              "name": "Idempotent consumer + deduplication table",
+              "icon": "🔑",
+              "desc": "Store processed payment IDs; skip duplicates"
+            },
+            "optionB": {
+              "name": "Kafka exactly-once transactions (EOS)",
+              "icon": "⚙️",
+              "desc": "Atomic read-process-write within Kafka ecosystem"
+            },
+            "correct": "A",
+            "explanation": "Kafka EOS (enable.idempotence=true + transactional.id) guarantees atomic read-process-write within Kafka — but the bank API call is outside Kafka's transaction boundary. Even with EOS, if the API call succeeds but the Kafka commit fails, the consumer retries and calls the bank API again. Since the bank supports idempotency keys, passing the payment_id as the key prevents double-charging on retry regardless of how the retry is triggered (Kafka, network timeout, manual replay). A deduplication table (payment_id → processed_at) works with any broker, any external system, and adds only one DB lookup per payment — negligible at 500/minute."
+          },
+          "hints": [
+            "Kafka EOS guarantees atomic operations within Kafka. Does it also cover operations on external systems like the bank API?",
+            "If the bank API call succeeds but the Kafka offset commit fails, what happens? Does Kafka EOS prevent the retry from calling the bank API again?",
+            "Idempotency key: pass payment_id to the bank API. If replayed, the bank returns the original response instead of double-charging. This works regardless of broker guarantees."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "senior",
+          "content": {
+            "scenario": "Your inventory service uses at-least-once Kafka delivery. During a consumer crash, the same ItemReserved event is processed twice for 300 orders, causing double inventory reservations during a flash sale. You have 12 Kafka partitions and process 50K events/minute. The inventory database is PostgreSQL.",
+            "optionA": {
+              "name": "Kafka EOS with transactional.id per partition",
+              "icon": "⚙️",
+              "desc": "Atomic read-process-write within Kafka"
+            },
+            "optionB": {
+              "name": "Idempotent DB upsert using order_id as unique key",
+              "icon": "🗄️",
+              "desc": "INSERT ... ON CONFLICT (order_id) DO NOTHING"
+            },
+            "correct": "B",
+            "explanation": "A PostgreSQL upsert with ON CONFLICT (order_id) DO NOTHING makes the reservation operation idempotent — replaying the same event 10 times produces exactly one reservation. Kafka EOS prevents duplicate messages within the Kafka system but doesn't make the downstream database operation idempotent; if the DB write succeeds but the Kafka commit fails, EOS still allows a retry that re-executes the DB write (now handled by the upsert). At 50K events/minute across 12 partitions, Kafka EOS adds ~25% throughput overhead for the transactional coordinator. The DB upsert adds zero overhead beyond a unique index lookup."
+          },
+          "hints": [
+            "Kafka EOS prevents duplicate Kafka messages. But what happens if the PostgreSQL write succeeds and the Kafka commit fails — does EOS prevent the retry from re-writing to PostgreSQL?",
+            "The real protection needed is at the database level, not the broker level. What PostgreSQL feature makes an INSERT operation safe to run multiple times?",
+            "ON CONFLICT (order_id) DO NOTHING: if the order was already reserved, the duplicate INSERT silently succeeds without creating a second reservation — idempotent by design."
+          ]
+        },
+        {
+          "question_type": "mcq",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You're building an ad impression counter for billing advertisers. Each ad view event must be counted exactly once. Your Kafka consumer crashes and replays the last 50-100 events on restart. You process 10M impressions/day (~115/sec). Advertisers are charged per impression — duplicates directly cause overbilling.",
+            "options": [
+              {"id": "a", "text": "Enable Kafka auto-commit (enable.auto.commit=true) and accept occasional double-counting on crashes"},
+              {"id": "b", "text": "At-most-once delivery: commit offset before processing to ensure no duplicates, accepting that some impressions may be lost"},
+              {"id": "c", "text": "Deduplicate using a Redis set (TTL 24 hours) keyed on impression UUID — check before counting"},
+              {"id": "d", "text": "Enable Kafka exactly-once semantics with transactional producer and EOS consumer"}
+            ],
+            "correctId": "c",
+            "explanation": "A Redis deduplication set with per-event UUID handles the 50-100 event replay window exactly: check if UUID is in Redis → if yes, skip; if no, count and add to Redis. At 10M events/day, the Redis set holds at most 10M keys × ~40 bytes = 400MB — easily fits in a Redis instance. With 24-hour TTL, old entries expire automatically. Kafka auto-commit double-counts on crash (violating billing accuracy). At-most-once loses impressions, also causing billing errors. Kafka EOS adds ~25% throughput overhead and doesn't cover cases where impression counting writes to an external database or analytics system."
+          },
+          "hints": [
+            "The crash causes 50-100 events to be replayed. You need a way to detect which of those were already counted. What data structure efficiently checks 'have I seen this ID before?'",
+            "Kafka EOS is expensive and works within Kafka only. The impression counting writes to an analytics store — can EOS prevent duplicates there?",
+            "Redis deduplication set: for each impression UUID, check Redis before counting. 10M events/day × 40 bytes ≈ 400MB in Redis — cheap, fast, and sufficient for the 24-hour replay window."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for implementing an idempotent consumer (exactly-once processing pattern):",
+            "items": [
+              {"id": "a", "text": "Consumer receives message with unique messageId from the Kafka broker", "correctPos": 0},
+              {"id": "b", "text": "Check deduplication store (Redis or DB) for messageId — has it been processed before?", "correctPos": 1},
+              {"id": "c", "text": "If messageId found (duplicate): acknowledge the message and skip processing", "correctPos": 2},
+              {"id": "d", "text": "If messageId not found: process the message and write results to the target system", "correctPos": 3},
+              {"id": "e", "text": "Record messageId in deduplication store and commit Kafka offset", "correctPos": 4}
+            ],
+            "explanation": "The deduplication check (step 2) must happen before processing (step 4), not after. Recording the messageId (step 5) must happen atomically with committing the offset — if recording succeeds but offset commit fails, the next restart will find the messageId in the dedup store and correctly skip it. The duplicate fast-path (step 3) is critical: acknowledge the duplicate message immediately so it doesn't keep appearing in the consumer's poll results. Steps 4 and 5 should ideally be atomic (same DB transaction) to prevent a scenario where processing succeeds but recording fails."
+          },
+          "hints": [
+            "The deduplication check must happen before processing — not after. What's the risk of checking after you've already processed the message?",
+            "For duplicates, you still need to acknowledge the message — otherwise it keeps reappearing. What's the correct action for a detected duplicate?",
+            "Order: receive → check dedup → if duplicate: ACK and skip; if new: process → record + commit. Recording and committing should be atomic to prevent race conditions."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each message delivery guarantee to its behavior when a consumer crashes mid-processing:",
+            "pairs": [
+              {"left": "At-Most-Once", "right": "Offset committed before processing; crashed message is lost", "id": "am"},
+              {"left": "At-Least-Once", "right": "Offset committed after ACK; crashed message is redelivered", "id": "al"},
+              {"left": "Exactly-Once", "right": "Deduplication or transactions ensure single processing despite retries", "id": "eo"},
+              {"left": "Idempotent Consumer", "right": "Application design making duplicate processing produce no extra effect", "id": "ic"}
+            ],
+            "explanation": "At-most-once and at-least-once differ only in when the offset is committed relative to processing. At-most-once commits first (fast, but loses messages on crash); at-least-once commits after (slower ACK cycle, but retries on crash). Exactly-once is the combination of at-least-once delivery (retry) + idempotent consumer (safe to retry). Idempotent Consumer is the application pattern that makes exactly-once achievable without complex broker-level transactions — it shifts responsibility to the application via deduplication."
+          },
+          "hints": [
+            "At-most-once and at-least-once are mirror images: one commits before processing, one after. Which one can lose messages?",
+            "Exactly-once isn't a broker feature alone — it requires idempotent behavior. What's the relationship between exactly-once and idempotent consumer?",
+            "At-most-once → commit before, may lose; At-least-once → commit after, may duplicate; Exactly-once → at-least-once + dedup; Idempotent Consumer → safe to process twice."
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "Message Ordering",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "Message ordering is the guarantee that messages are delivered and processed in the sequence they were produced, either globally across all messages or scoped to a specific key or partition.",
+        "core_concept": "Global ordering (all messages in one total sequence) is a throughput bottleneck — it requires a single writer and prevents horizontal scaling. Practical systems achieve per-entity ordering: all events for the same user, order, or account are ordered relative to each other, while events for different entities process in parallel. Kafka achieves this via partition keys — messages with the same key always land in the same partition, and within a partition, order is guaranteed. The key interview question: what is the scope of ordering your business logic actually requires?",
+        "common_tradeoffs": [
+          "Global ordering (simple semantics, single-partition bottleneck — max ~100MB/sec throughput) vs Partition-level ordering (horizontally scalable, partial ordering per key)",
+          "Strict ordering (no parallel processing for same-key messages) vs Eventual ordering (higher throughput, application-level sequence number reconciliation)",
+          "SQS FIFO (strict FIFO per MessageGroupId, 3K TPS max with batching) vs SQS Standard + sequence numbers (unlimited throughput, application-side ordering)"
+        ],
+        "real_world_examples": [
+          "Kafka at Uber routes all ride lifecycle events (RideRequested, DriverMatched, RideCompleted) for the same rideId to the same partition via partition key",
+          "DynamoDB Streams maintains per-item ordering — updates to the same DynamoDB item appear in the stream in the order they were applied",
+          "SQS FIFO queues with MessageGroupId guarantee ordering within a group — Shopify uses this for order event processing"
+        ],
+        "related_topics": ["Kafka vs RabbitMQ", "Exactly-Once Delivery", "Stream Processing", "Pub/Sub Pattern"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "🔢",
+              "scenario": "Your payment system emits three events for each account: AccountCreated, FundsDeposited, WithdrawalRequested. These events flow through Kafka to a downstream balance service. If WithdrawalRequested arrives before FundsDeposited, the balance service rejects it — the funds appear not yet available.",
+              "hint": "Think about what property you need from the messaging system: not that all messages arrive in global order, but that all messages about the SAME account arrive in order..."
+            },
+            "back": {
+              "term": "Message Ordering (Partition-Level Ordering)",
+              "definition": "The guarantee that messages sharing the same partition key are delivered in the order they were produced — Kafka achieves this by routing all messages with the same key to the same partition.",
+              "example": "Uber routes all ride events (RideRequested, DriverMatched, RideCompleted) for a rideId to the same Kafka partition via the rideId partition key — the billing service processes them in sequence without any reordering logic.",
+              "tags": ["ordering", "kafka", "partitioning"]
+            }
+          },
+          "hints": [
+            "Global ordering across all accounts would mean all events process sequentially on one partition — destroying throughput. Do different accounts' events need to be ordered relative to each other?",
+            "Kafka guarantees order within a partition. If all events for the same account go to the same partition, what's the key you should use for partitioning?",
+            "Partition key = account_id: all events for the same account land in the same partition, guaranteeing their relative order. Events for different accounts process in parallel."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Your financial system processes transaction events for 10M user accounts. All events for the same account (AccountDebited, AccountCredited, BalanceUpdated) must be processed in the order they occurred. Your Kafka topic has 48 partitions and processes 300K events/sec total.",
+            "optionA": {
+              "name": "Partition key = account_id",
+              "icon": "🗝️",
+              "desc": "Same account always routes to same partition"
+            },
+            "optionB": {
+              "name": "Single partition for all events",
+              "icon": "1️⃣",
+              "desc": "Global ordering across all accounts"
+            },
+            "correct": "A",
+            "explanation": "Using account_id as the partition key routes all events for a given account to the same partition, guaranteeing per-account ordering while allowing 48 partitions to process in parallel. A single partition is a hard limit: Kafka's maximum single-partition throughput is ~100MB/sec — at 300K events/sec (assuming 1KB average), that's 300MB/sec, 3x beyond one partition's capacity. Single-partition also eliminates parallelism, forcing all 10M accounts' events into one sequential stream. Per-account ordering is all the business logic requires — account A's transactions don't need to be ordered relative to account B's."
+          },
+          "hints": [
+            "Does the balance service for account A care about the order of account B's transactions? What's the actual ordering requirement?",
+            "A single partition processes ~100MB/sec maximum. At 300K events/sec with 1KB average message size, how many MB/sec do you need?",
+            "account_id partition key: all events for one account go to one partition (in-order), while events for different accounts process in parallel across 48 partitions."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Your inventory system processes ItemReserved and ItemReleased events. The same product's events must be processed in order to prevent negative inventory. You use SQS and observe out-of-order delivery on your Standard Queue at 8K events/sec. Your inventory system has 20 consumer instances.",
+            "optionA": {
+              "name": "SQS FIFO Queue (with MessageGroupId = product_id)",
+              "icon": "📋",
+              "desc": "Ordered delivery per product; 3K TPS max per group"
+            },
+            "optionB": {
+              "name": "SQS Standard + sequence numbers + app-level sorting",
+              "icon": "🔀",
+              "desc": "Embed sequence, buffer out-of-order, sort before processing"
+            },
+            "correct": "A",
+            "explanation": "SQS FIFO with MessageGroupId=product_id guarantees strict ordering within each product group. The 3K TPS (or 300 TPS without batching) limit applies per API action, not per product — with 8K events/sec spread across many products, each product sees a small fraction of the total throughput. SQS Standard + sequence numbers requires significant application complexity: buffering out-of-order messages, detecting gaps in the sequence, handling timeouts when expected messages don't arrive, and managing distributed state across 20 consumer instances. FIFO moves this complexity to the broker. The only reason to choose Option B is if you exceed FIFO's throughput limits."
+          },
+          "hints": [
+            "SQS FIFO's TPS limit is per API action, not per product group. At 8K events/sec across many products, what's the per-product throughput?",
+            "Application-level sorting with 20 consumers requires shared state — how do 20 instances coordinate which messages have arrived and which are missing?",
+            "FIFO + MessageGroupId = product_id: each product's events are ordered within its group, processed by one consumer at a time. No application-level sorting needed."
+          ]
+        },
+        {
+          "question_type": "mcq",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Your Kafka topic has 6 partitions and 6 consumers. Consumer 3 is slow — processing events 15 seconds behind, while consumers 1, 2, 4, 5, 6 are real-time. An engineer proposes: 'Reduce to 1 partition to ensure all events are globally ordered and no consumer falls behind.' You process 200K events/sec total.",
+            "options": [
+              {"id": "a", "text": "Accept the proposal — 1 partition ensures global ordering and prevents the lag problem entirely"},
+              {"id": "b", "text": "Reject the proposal — fix Consumer 3's slow processing; per-partition ordering is sufficient for the business logic"},
+              {"id": "c", "text": "Increase to 12 partitions to better distribute load and reduce per-consumer throughput"},
+              {"id": "d", "text": "Move Consumer 3 to a separate consumer group to isolate its lag from the other consumers"}
+            ],
+            "correctId": "b",
+            "explanation": "Reducing to 1 partition is catastrophically wrong: 200K events/sec at ~1KB average = 200MB/sec, exceeding a single partition's ~100MB/sec limit. It also eliminates all consumer parallelism — 6 consumers compete for 1 partition, forcing sequential processing. Consumer 3's slowness is an application problem (slow DB query, network bottleneck, expensive computation) — fix the root cause. Per-partition ordering means events within partition 3 are ordered correctly; consumers 1, 2, 4, 5, 6 process their partitions in real-time unaffected. Option D addresses the symptom (lag isolation) but not the root cause. Option C helps throughput but doesn't fix Consumer 3's underlying performance issue."
+          },
+          "hints": [
+            "At 200K events/sec with 1KB messages, what is the total throughput in MB/sec? How does that compare to a single Kafka partition's capacity?",
+            "Does Consumer 3's lag in partition 3 affect the processing of events in partitions 1, 2, 4, 5, 6? Is this actually a global ordering problem?",
+            "1 partition = single-threaded bottleneck, 6 idle consumers, and potential throughput overflow. Fix Consumer 3's slow processing instead — investigate the root cause."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for how Kafka determines which partition a message is assigned to (producer-side partition selection):",
+            "items": [
+              {"id": "a", "text": "Producer creates a message with key=user_id and event payload", "correctPos": 0},
+              {"id": "b", "text": "Producer applies the murmur2 hash function to the message key", "correctPos": 1},
+              {"id": "c", "text": "Hash result is computed modulo the total number of partitions (e.g., hash % 48)", "correctPos": 2},
+              {"id": "d", "text": "Message is sent to the Kafka broker hosting that partition's leader", "correctPos": 3},
+              {"id": "e", "text": "Partition leader appends message to its ordered log and returns acknowledgment", "correctPos": 4}
+            ],
+            "explanation": "The partition assignment happens deterministically on the producer side before any network call — the same key always produces the same partition number, regardless of which producer instance runs the calculation. This is why messages with the same key always end up in the same partition: the hash function is consistent. Step 3 is commonly misunderstood — the modulo operation means adding partitions changes which partition a key maps to (breaking ordering for existing consumers), so partition count changes require careful migration planning."
+          },
+          "hints": [
+            "Partition assignment happens on the producer side before the message is sent — it's deterministic. What function makes the same key always produce the same partition?",
+            "Between hashing and sending, there's one more math operation that maps the hash to a valid partition number (0 to N-1). What is it?",
+            "Order: create message → hash the key → modulo by partition count → send to that partition's leader → leader writes to log. Same key = same hash = same partition."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each ordering guarantee to its scope and mechanism:",
+            "pairs": [
+              {"left": "Kafka Partition", "right": "Ordered delivery for all messages sharing the same partition key", "id": "kp"},
+              {"left": "SQS FIFO Group", "right": "Ordered delivery within a named MessageGroupId in SQS", "id": "sf"},
+              {"left": "Global Ordering", "right": "All messages in one total sequence; single writer, no parallelism", "id": "go"},
+              {"left": "Causal Ordering", "right": "Message B delivered after A only if A causally preceded B", "id": "co"}
+            ],
+            "explanation": "Kafka Partition and SQS FIFO Group are practical implementations of per-entity ordering — they scale by having many groups/partitions process in parallel. Global Ordering is the theoretical maximum guarantee but is a bottleneck in practice. Causal Ordering is weaker than global ordering but stronger than partition ordering — it only enforces order between causally related messages (e.g., 'reply after message'). Vector clocks or logical timestamps implement causal ordering. Most production systems only need Kafka partition-level ordering, which is sufficient for per-entity consistency without global bottlenecks."
+          },
+          "hints": [
+            "Global Ordering is the strictest — it's also the most limiting. What makes it impractical at high throughput?",
+            "Kafka Partition and SQS FIFO Group both achieve per-entity ordering but with different mechanisms. What do they have in common?",
+            "Kafka Partition → per-key order via hashing; SQS FIFO Group → per-group order via MessageGroupId; Global → single sequence; Causal → order only between related messages."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "senior",
+          "content": {
+            "scenario": "Your Kafka topic has 12 partitions using account_id as the partition key. A 13th partition is added to handle increased throughput (300K → 450K events/sec). After the partition increase, some AccountDebited events for the same account start arriving out of order at the consumer. You have 12 active consumers in the consumer group.",
+            "optionA": {
+              "name": "The partition count change caused accounts to remap to different partitions, creating cross-partition ordering violations",
+              "icon": "🔀",
+              "desc": "murmur2(account_id) % 13 ≠ murmur2(account_id) % 12 for many keys"
+            },
+            "optionB": {
+              "name": "Adding a 13th partition triggered a consumer group rebalance that temporarily disrupted ordering",
+              "icon": "⚖️",
+              "desc": "Rebalance caused consumers to miss messages during reassignment"
+            },
+            "correct": "A",
+            "explanation": "Changing partition count breaks key-based routing: Kafka hashes account_id using murmur2, then takes modulo partition count. murmur2(account_id) % 12 and murmur2(account_id) % 13 produce different results for most keys — an account previously mapped to partition 5 may now map to partition 11. During and after the resize, in-flight messages for a key are split across two partitions (the old and new assignment), and consumers processing both partitions see them out of order. The correct approach is to plan partition increases for low-traffic periods, pause producers during the transition, or use a consistent hashing scheme that supports online partition changes (e.g., Kafka's partition reassignment with producer pause). Rebalancing (Option B) causes a brief pause but doesn't change which partition a key maps to."
+          },
+          "hints": [
+            "Kafka partition routing: murmur2(key) % partition_count. What happens to this modulo operation when partition_count changes from 12 to 13?",
+            "A consumer group rebalance redistributes partition assignments among consumers — but does it change which partition a given account_id hashes to?",
+            "The partition change remaps keys: many account_ids now hash to different partitions. Events produced before the change are on partition X; events after are on partition Y — consumers see both out of order."
+          ]
+        }
+      ]
+    },
+    {
+      "topic": "Stream Processing",
+      "difficulty_level": "mid",
+      "knowledge_brief": {
+        "definition": "Stream processing is the continuous analysis and transformation of data as it arrives in real-time, rather than accumulating data in batches for periodic processing.",
+        "core_concept": "Stream processing systems (Apache Flink, Kafka Streams, Spark Streaming) maintain stateful operators over continuous data flows. Key concepts: windowing (tumbling, sliding, session) aggregates events over time; watermarks advance event-time and trigger window computation; late data handling routes delayed events to side outputs rather than blocking results. Unlike batch processing (minutes to hours latency), stream processing delivers results in milliseconds to seconds. The core design challenge is balancing latency, throughput, correctness (handling late arrivals), and fault tolerance.",
+        "common_tradeoffs": [
+          "Batch processing (high throughput, simple fault recovery, high latency) vs Stream processing (low latency, complex state management, requires watermarks)",
+          "Event time (accurate, requires watermarks and late-data handling) vs Processing time (simple, no watermarks, results reflect when processed not when occurred)",
+          "Stateful processing (rich aggregations, complex checkpointing) vs Stateless processing (simple, linearly scalable, no state recovery needed)"
+        ],
+        "real_world_examples": [
+          "Uber uses Apache Flink for real-time surge pricing calculations, processing 1M+ GPS events/minute across city zones",
+          "LinkedIn uses Kafka Streams for real-time metrics aggregation (member activity, job recommendations) with sub-second latency",
+          "Netflix uses Apache Flink for real-time anomaly detection on streaming logs, triggering alerts within seconds of infrastructure issues"
+        ],
+        "related_topics": ["Kafka vs RabbitMQ", "Exactly-Once Delivery", "Message Ordering", "Event-Driven Architecture"]
+      },
+      "questions": [
+        {
+          "question_type": "concept",
+          "level_tag": "universal",
+          "content": {
+            "front": {
+              "emoji": "🌊",
+              "scenario": "Your ride-sharing app needs to calculate surge pricing every 30 seconds based on the driver-to-rider ratio in each geographic zone. You ingest 800K GPS events/second from drivers and riders. Your current batch job runs every 15 minutes — surge pricing is always 14 minutes stale. Reducing the batch interval below 2 minutes causes jobs to overlap.",
+              "hint": "Think about a processing model that doesn't wait for data to accumulate — it processes each event as it arrives and continuously maintains running aggregations..."
+            },
+            "back": {
+              "term": "Stream Processing",
+              "definition": "A data processing paradigm that continuously processes events as they arrive, maintaining stateful aggregations (counts, sums, ratios) over time windows with latency measured in milliseconds to seconds rather than minutes to hours.",
+              "example": "Uber's Flink cluster processes 1M+ GPS events/minute and continuously recomputes surge multipliers per zone every 30 seconds — pricing is never more than 30 seconds stale, enabling demand-responsive pricing in near-real-time.",
+              "tags": ["stream-processing", "real-time", "flink"]
+            }
+          },
+          "hints": [
+            "Batch jobs have a fundamental latency floor — they wait for a full batch to accumulate. What model doesn't wait at all and processes each event immediately?",
+            "Think about the difference between 'compute every 15 minutes on all historical data' vs 'continuously update a running aggregate as each new event arrives'.",
+            "Stream processing: events flow continuously through operators that maintain running state (e.g., driver count per zone), emitting updated results every 30 seconds without reprocessing historical data."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You need to count unique page views per URL per hour, updated every minute with a rolling 1-hour window. You ingest 150K page view events/second. Results must appear within 10 seconds of the events arriving.",
+            "optionA": {
+              "name": "Apache Flink sliding window",
+              "icon": "🌊",
+              "desc": "1-hour window, 1-minute slide; continuous state updates"
+            },
+            "optionB": {
+              "name": "Hadoop MapReduce batch job (every 10 min)",
+              "icon": "📦",
+              "desc": "Process last hour of events; output results every 10 min"
+            },
+            "correct": "A",
+            "explanation": "Flink's sliding window operator continuously maintains the last hour of events in-memory state, emitting updated counts every minute — results appear within seconds of new events. A MapReduce job reading from HDFS has unavoidable startup overhead: HDFS block replication, task scheduling, and JVM spin-up take 1-5 minutes before data processing begins. At 150K events/sec, a 10-minute batch accumulates 90M events, requiring full re-processing from scratch each run. Flink processes incrementally: new events update the running state, making the per-minute emit O(new events) not O(full hour). This delivers the 10-second latency requirement; MapReduce delivers 10+ minute latency."
+          },
+          "hints": [
+            "A MapReduce job must read all events from HDFS and start from scratch each time. At 150K events/sec, how large is the dataset for a 1-hour window?",
+            "Flink maintains the running aggregation in memory and updates it as each new event arrives. What does MapReduce do instead?",
+            "Flink sliding window: incremental state updates, results within seconds. MapReduce: full recomputation from scratch, 10+ minute latency. The 10-second SLA eliminates batch processing."
+          ]
+        },
+        {
+          "question_type": "duel",
+          "level_tag": "senior",
+          "content": {
+            "scenario": "Your fraud detection Flink job processes 80K transaction events/second with event-time windowing. Network delays cause 5% of events to arrive up to 8 minutes late. Your fraud detection SLA requires results within 45 seconds of a transaction. You must choose a watermark strategy.",
+            "optionA": {
+              "name": "Watermark delay = 8 minutes",
+              "icon": "⏳",
+              "desc": "Hold windows open 8 min to capture all late events"
+            },
+            "optionB": {
+              "name": "Watermark delay = 45 seconds + side output for late events",
+              "icon": "↗️",
+              "desc": "Emit on time; route late arrivals to side output"
+            },
+            "correct": "B",
+            "explanation": "An 8-minute watermark adds 8 minutes of latency to every window result — your fraud alert arrives 8 minutes after the suspicious transaction, far exceeding the 45-second SLA. A 45-second watermark closes windows at the SLA boundary and emits results on time. Late arrivals (events 45sec-8min late, ~5% of 80K = 4K events/sec) are routed to a Flink side output for asynchronous reprocessing or reconciliation. Fraud detection optimizes for precision on time (catching 95%+ of fraud within 45 seconds) over perfect recall (all events processed). The side output allows post-hoc fraud analysis on late events without blocking real-time alerts."
+          },
+          "hints": [
+            "If your watermark delay is 8 minutes, when does Flink emit the result for a 1-minute window ending at 12:00? At 12:01 or 12:08?",
+            "The 45-second SLA means results must appear 45 seconds after the transaction. Can you afford to wait 8 minutes for late arrivals?",
+            "Watermark = 45s: windows close and emit results on time. Late events (8min delay) go to side output for reconciliation. Fraud detection prioritizes timely alerts over processing every late event in the main path."
+          ]
+        },
+        {
+          "question_type": "mcq",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You're building a real-time gaming leaderboard for 200K concurrent players. Player scores update 5 times/second per player (1M score updates/sec total). The leaderboard shows the top 100 players globally, refreshed every 5 seconds. P99 update latency must be under 5 seconds.",
+            "options": [
+              {"id": "a", "text": "Batch SQL query: SELECT top-100 FROM scores ORDER BY score DESC LIMIT 100 every 5 seconds"},
+              {"id": "b", "text": "Database trigger on every score update: trigger recomputes top-100 and writes to leaderboard table"},
+              {"id": "c", "text": "Kafka Streams with a 5-second tumbling window aggregation, maintaining a sorted top-100 state store"},
+              {"id": "d", "text": "Apache Spark Structured Streaming with 5-second micro-batches reading from Kafka"}
+            ],
+            "correctId": "c",
+            "explanation": "Kafka Streams maintains a KTable aggregation with a 5-second tumbling window — as score updates arrive at 1M/sec, the stream processor continuously updates the top-100 state store and emits results every 5 seconds. At 1M updates/sec, a batch SQL query (Option A) must scan a scores table with 200K rows updated continuously — the query itself takes longer than 5 seconds given index churn. Database triggers at 1M fires/sec collapse the database (triggers are synchronous, single-threaded per transaction). Spark Structured Streaming (Option D) has JVM startup overhead per micro-batch and checkpoint coordination that makes consistent sub-5-second latency challenging at this throughput."
+          },
+          "hints": [
+            "At 1M score updates/sec, a SQL ORDER BY scan with 200K rows runs how fast? Consider that every row is being written to simultaneously.",
+            "Database triggers at 1M/sec means 1M synchronous trigger executions/sec. What happens to write throughput when triggers run on every INSERT?",
+            "Kafka Streams KTable: incremental score updates maintain a running top-100 in state. 5-second tumbling window emits the leaderboard snapshot — no full re-scan needed."
+          ]
+        },
+        {
+          "question_type": "ordering",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Put these steps in the correct order for how Apache Flink processes a tumbling window aggregation (e.g., counting page views per URL per minute):",
+            "items": [
+              {"id": "a", "text": "Events arrive at Flink from a Kafka source, each carrying an event timestamp", "correctPos": 0},
+              {"id": "b", "text": "Flink assigns each event to a time window based on its event timestamp (e.g., 12:00:00–12:00:59)", "correctPos": 1},
+              {"id": "c", "text": "Flink's watermark generator advances past the window end time, signaling no more events expected", "correctPos": 2},
+              {"id": "d", "text": "Flink triggers window computation — aggregates all events assigned to that window", "correctPos": 3},
+              {"id": "e", "text": "Window result is emitted to the sink (e.g., Redis or output Kafka topic)", "correctPos": 4}
+            ],
+            "explanation": "Events are assigned to windows by timestamp as they arrive (step 2), not at computation time. This is the key difference from batch: events are pre-sorted into time buckets continuously. The watermark (step 3) is what triggers computation — Flink doesn't close a window based on clock time but on event-time progress signaled by the watermark. Step 3 and 4 are commonly confused: the watermark advances first, which then triggers computation. Without watermarks, Flink would never know when to close a window in event-time processing."
+          },
+          "hints": [
+            "Events are assigned to windows when they arrive, not when computation happens. What does Flink need to know before it can compute the window result?",
+            "The watermark is what tells Flink 'no more events for this time window will arrive.' What happens immediately after the watermark passes the window end time?",
+            "Order: receive events → assign to windows → watermark advances past window end → trigger computation → emit results. Watermark advances before computation — not after."
+          ]
+        },
+        {
+          "question_type": "matching",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Match each stream processing concept to its definition:",
+            "pairs": [
+              {"left": "Watermark", "right": "Timestamp marker signaling event-time progress; triggers window closure", "id": "wm"},
+              {"left": "Tumbling Window", "right": "Fixed-size, non-overlapping time bucket; each event belongs to one window", "id": "tw"},
+              {"left": "Sliding Window", "right": "Fixed-size window moving in smaller increments; events appear in multiple windows", "id": "sw"},
+              {"left": "Side Output", "right": "Secondary stream for late-arriving or filtered events outside the main flow", "id": "so"}
+            ],
+            "explanation": "Tumbling and Sliding windows are often confused: a 1-hour tumbling window produces one result per hour with no overlap (events in exactly one window); a 1-hour sliding window with 10-minute slide produces 6 results per hour, with each event appearing in up to 6 windows. Watermarks are the mechanism that makes event-time processing possible — without them, a stream processor would never know when to close a window. Side Outputs are the safety valve for late events: instead of dropping them or blocking results, they're routed to a parallel stream for separate handling."
+          },
+          "hints": [
+            "Tumbling and Sliding windows both have fixed size, but differ in how they move. In a tumbling window, can an event appear in two windows?",
+            "Watermark and Side Output work together: the watermark closes the window (triggering results); the side output captures events that arrive after the watermark.",
+            "Watermark → event-time progress signal; Tumbling → non-overlapping fixed bucket; Sliding → overlapping moving window; Side Output → late event stream."
+          ]
+        }
+      ]
+    }
+  ]
+}

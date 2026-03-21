@@ -101,7 +101,8 @@
               { "left": "Redis Cache", "right": "Serve hot URL lookups from memory", "id": "rc" },
               { "left": "Snowflake ID Generator", "right": "Produce unique 64-bit IDs across data centers", "id": "sf" },
               { "left": "Analytics Queue (Kafka)", "right": "Buffer click events for async processing", "id": "aq" }
-            ]
+            ],
+            "explanation": "Each component handles a distinct layer of the URL shortener architecture. The Load Balancer distributes incoming redirect requests across application servers for horizontal scaling. Redis Cache serves hot URL lookups from memory, avoiding database round-trips for the most-accessed short codes. The Snowflake ID Generator produces globally unique 64-bit IDs across distributed servers without coordination. Kafka decouples click analytics from the redirect path — click events are buffered and processed asynchronously so analytics never slows down redirects."
           },
           "hints": [
             "Think about what each component does best — load balancer handles traffic distribution, not storage",
@@ -226,7 +227,8 @@
               { "left": "Message Queue (Kafka)", "right": "Decouple message ingestion from delivery", "id": "mq" },
               { "left": "Cassandra", "right": "Store message history with high write throughput", "id": "cs" },
               { "left": "Redis Pub/Sub", "right": "Route messages between chat servers in real-time", "id": "rp" }
-            ]
+            ],
+            "explanation": "Each component serves a different need in the chat pipeline. The WebSocket Gateway maintains persistent bidirectional connections with clients for instant message delivery. Kafka decouples message ingestion from delivery, ensuring no messages are lost during traffic spikes. Cassandra is optimized for high-throughput time-series writes, making it ideal for append-heavy message history storage. Redis Pub/Sub provides sub-millisecond inter-server message routing — when Alice's server receives a message for Bob on a different server, Pub/Sub forwards it instantly."
           },
           "hints": [
             "Think about what each technology is best at — Cassandra handles massive write volumes, Redis is ultra-fast for real-time routing",
@@ -335,7 +337,8 @@
               { "left": "Feed Cache (Redis)", "right": "Store pre-computed per-user feed for fast retrieval", "id": "fc" },
               { "left": "Ranking Service", "right": "Score and order candidate posts by relevance", "id": "rs" },
               { "left": "Social Graph DB", "right": "Store follow relationships between users", "id": "sg" }
-            ]
+            ],
+            "explanation": "These four components form the core news feed pipeline. The Fan-out Service is the write-path workhorse that pushes new posts into each follower's pre-computed feed cache. The Feed Cache (Redis) stores those per-user feed lists for instant retrieval when a user opens the app. The Ranking Service applies ML-based relevance scoring to order posts by engagement likelihood rather than just chronology. The Social Graph DB stores the follow/following relationships that the fan-out service queries to determine which feeds to update."
           },
           "hints": [
             "The fan-out service does the work of copying posts — it needs to know who follows whom (from the social graph)",
@@ -428,7 +431,8 @@
               { "left": "Rate Limiting", "right": "Token bucket per user, max N notifications/hour", "id": "rl" },
               { "left": "Multi-channel Routing", "right": "User preference table: which channels for which event types", "id": "mc" },
               { "left": "Delivery Tracking", "right": "Callback webhooks from APNs/FCM + open/click tracking pixels", "id": "dt" }
-            ]
+            ],
+            "explanation": "Each pairing addresses a distinct reliability concern in notification systems. Deduplication uses idempotency keys to ensure the same notification is never sent twice, even under retries. Rate Limiting applies a token bucket per user to prevent notification spam that drives users to disable notifications entirely. Multi-channel Routing consults user preference tables to decide whether an event should trigger push, email, SMS, or a combination. Delivery Tracking closes the feedback loop by using provider callbacks (APNs/FCM delivery receipts) and tracking pixels to confirm whether notifications were actually received and opened."
           },
           "hints": [
             "Each concern has a standard solution pattern — dedup uses a unique key, rate limiting uses a token bucket",
@@ -517,7 +521,8 @@
               { "left": "Sliding Window Log", "right": "Tracks exact timestamp of each request for precise limiting", "id": "sw" },
               { "left": "Fixed Window Counter", "right": "Simple counter that resets at fixed intervals", "id": "fw" },
               { "left": "Leaky Bucket", "right": "Processes requests at a constant rate, queuing excess", "id": "lb" }
-            ]
+            ],
+            "explanation": "These four algorithms represent different points on the precision-vs-complexity spectrum. Token Bucket is the most popular because it allows controlled bursts (up to bucket capacity) while enforcing a long-term average rate. Sliding Window Log is the most precise — it stores every request timestamp and counts exact windows, but uses more memory. Fixed Window Counter is the simplest: increment a counter, reset at interval boundaries, though it is vulnerable to boundary-burst attacks. Leaky Bucket enforces a strict constant output rate by queuing excess requests, making it ideal when downstream services need smooth, predictable traffic."
           },
           "hints": [
             "Token Bucket allows bursts, Leaky Bucket smooths them out — they sound similar but behave differently",
