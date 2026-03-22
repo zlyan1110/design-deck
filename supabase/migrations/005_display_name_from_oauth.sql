@@ -1,5 +1,5 @@
 -- Update handle_new_user trigger to populate display_name from OAuth provider metadata.
--- Google and GitHub both store the user's full name in raw_user_meta_data->>'full_name'.
+-- Google: full_name. GitHub: name (real name, may be empty) → user_name (GitHub username).
 -- Also backfills existing users who have display_name = null.
 
 create or replace function public.handle_new_user()
@@ -10,7 +10,11 @@ begin
     new.id,
     new.email,
     new.raw_app_meta_data->>'provider',
-    nullif(trim(new.raw_user_meta_data->>'full_name'), '')
+    coalesce(
+      nullif(trim(new.raw_user_meta_data->>'full_name'), ''),
+      nullif(trim(new.raw_user_meta_data->>'name'), ''),
+      nullif(trim(new.raw_user_meta_data->>'user_name'), '')
+    )
   );
   insert into public.user_profiles (user_id)
   values (new.id);
@@ -20,8 +24,11 @@ $$ language plpgsql security definer;
 
 -- Backfill existing users who have no display_name yet
 update public.users u
-set display_name = nullif(trim(au.raw_user_meta_data->>'full_name'), '')
+set display_name = coalesce(
+  nullif(trim(au.raw_user_meta_data->>'full_name'), ''),
+  nullif(trim(au.raw_user_meta_data->>'name'), ''),
+  nullif(trim(au.raw_user_meta_data->>'user_name'), '')
+)
 from auth.users au
 where u.id = au.id
-  and u.display_name is null
-  and nullif(trim(au.raw_user_meta_data->>'full_name'), '') is not null;
+  and u.display_name is null;
