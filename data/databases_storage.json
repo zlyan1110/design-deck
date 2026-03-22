@@ -18,7 +18,12 @@
           "Netflix uses Cassandra for viewing history — billions of rows, write-heavy, and no need for complex joins",
           "Instagram uses PostgreSQL for core user/post data and Cassandra for activity feeds at scale"
         ],
-        "related_topics": ["Database Sharding", "ACID vs BASE", "Replication", "Indexing"]
+        "related_topics": [
+          "Database Sharding",
+          "ACID vs BASE",
+          "Replication",
+          "Indexing"
+        ]
       },
       "questions": [
         {
@@ -34,7 +39,12 @@
               "term": "Relational Database (SQL)",
               "definition": "A database that organizes data into tables with defined relationships, enforces schema constraints, and guarantees ACID transactions — ensuring complex multi-table operations are atomic and consistent.",
               "example": "Airbnb uses MySQL for its booking system: a single ACID transaction creates a reservation, charges the guest, and blocks the calendar simultaneously — no partial bookings possible.",
-              "tags": ["sql", "relational", "acid", "database"]
+              "tags": [
+                "sql",
+                "relational",
+                "acid",
+                "database"
+              ]
             }
           },
           "hints": [
@@ -48,8 +58,16 @@
           "level_tag": "mid",
           "content": {
             "scenario": "A messaging app needs to store 500 billion messages. Queries are always 'get messages for user X in conversation Y, sorted by time.' No joins, no ad-hoc analytics. Write volume is 500K messages/second.",
-            "optionA": { "name": "PostgreSQL", "icon": "🐘", "desc": "Relational DB with ACID and rich queries" },
-            "optionB": { "name": "Cassandra", "icon": "💫", "desc": "Wide-column NoSQL optimized for time-series writes" },
+            "optionA": {
+              "name": "PostgreSQL",
+              "icon": "🐘",
+              "desc": "Relational DB with ACID and rich queries"
+            },
+            "optionB": {
+              "name": "Cassandra",
+              "icon": "💫",
+              "desc": "Wide-column NoSQL optimized for time-series writes"
+            },
             "correct": "B",
             "explanation": "The access pattern is a fixed query shape (by user+conversation, sorted by time) with no joins — exactly what Cassandra's partition key + clustering column model is built for. PostgreSQL's row-based storage and single-node scaling would require massive sharding effort at 500K writes/second. Cassandra's leaderless replication and linear write scalability handle this natively, and WhatsApp uses a similar approach (Mnesia/Cassandra-like) for exactly this workload."
           },
@@ -64,8 +82,16 @@
           "level_tag": "mid",
           "content": {
             "scenario": "A fintech startup is building a payment ledger. Each payment must debit one account and credit another atomically. If either operation fails, both must be rolled back. Current scale: 5,000 transactions/day.",
-            "optionA": { "name": "PostgreSQL", "icon": "🐘", "desc": "ACID transactions with row-level locking" },
-            "optionB": { "name": "MongoDB", "icon": "🍃", "desc": "Document store with multi-doc transactions (v4.0+)" },
+            "optionA": {
+              "name": "PostgreSQL",
+              "icon": "🐘",
+              "desc": "ACID transactions with row-level locking"
+            },
+            "optionB": {
+              "name": "MongoDB",
+              "icon": "🍃",
+              "desc": "Document store with multi-doc transactions (v4.0+)"
+            },
             "correct": "A",
             "explanation": "At 5,000 transactions/day, there is zero scalability pressure justifying NoSQL. PostgreSQL's multi-decade track record of ACID compliance is critical for financial data. While MongoDB added multi-document transactions in v4.0, its transaction performance is slower than PostgreSQL's optimized MVCC engine, and financial systems benefit from PostgreSQL's mature ecosystem (logical replication, partitioning, comprehensive audit tooling)."
           },
@@ -81,11 +107,31 @@
           "content": {
             "scenario": "Put these steps in the correct order for choosing between SQL and NoSQL for a new system:",
             "items": [
-              { "id": "a", "text": "Define the primary read and write access patterns (query shapes)", "correctPos": 0 },
-              { "id": "b", "text": "Identify data relationships and whether joins are required", "correctPos": 1 },
-              { "id": "c", "text": "Determine consistency and transaction requirements", "correctPos": 2 },
-              { "id": "d", "text": "Estimate scale: peak writes/sec, total data volume, read QPS", "correctPos": 3 },
-              { "id": "e", "text": "Select SQL if relational/consistent; NoSQL if scale/flexibility wins", "correctPos": 4 }
+              {
+                "id": "a",
+                "text": "Define the primary read and write access patterns (query shapes)",
+                "correctPos": 0
+              },
+              {
+                "id": "b",
+                "text": "Identify data relationships and whether joins are required",
+                "correctPos": 1
+              },
+              {
+                "id": "c",
+                "text": "Determine consistency and transaction requirements",
+                "correctPos": 2
+              },
+              {
+                "id": "d",
+                "text": "Estimate scale: peak writes/sec, total data volume, read QPS",
+                "correctPos": 3
+              },
+              {
+                "id": "e",
+                "text": "Select SQL if relational/consistent; NoSQL if scale/flexibility wins",
+                "correctPos": 4
+              }
             ],
             "explanation": "Access patterns come first because they determine the data model. Relationships and consistency requirements then narrow the field — NoSQL can't replace SQL when joins and ACID are needed. Scale estimates are evaluated last to see if SQL's scaling limits are actually a concern for this system. The decision tree, not the technology trend, drives the choice."
           },
@@ -101,16 +147,64 @@
           "content": {
             "scenario": "Match each use case to the most appropriate database type:",
             "pairs": [
-              { "left": "Financial ledger", "right": "PostgreSQL — ACID multi-table transactions required", "id": "fl" },
-              { "left": "User session store", "right": "Redis — simple key-value, microsecond latency", "id": "us" },
-              { "left": "Product catalog", "right": "MongoDB — flexible schema, nested attributes per SKU", "id": "pc" },
-              { "left": "Sensor time-series", "right": "Cassandra — append-only, time-ordered partition key", "id": "st" }
+              {
+                "left": "Financial ledger",
+                "right": "PostgreSQL — ACID multi-table transactions required",
+                "id": "fl"
+              },
+              {
+                "left": "User session store",
+                "right": "Redis — simple key-value, microsecond latency",
+                "id": "us"
+              },
+              {
+                "left": "Product catalog",
+                "right": "MongoDB — flexible schema, nested attributes per SKU",
+                "id": "pc"
+              },
+              {
+                "left": "Sensor time-series",
+                "right": "Cassandra — append-only, time-ordered partition key",
+                "id": "st"
+              }
             ]
           },
           "hints": [
             "Start with the Financial ledger — ACID multi-table transactions point directly to one category",
             "Session store needs sub-millisecond latency with simple key lookup — that's not a general-purpose database",
             "Ledger → PostgreSQL. Sessions → Redis. Product catalog → MongoDB. Sensor data → Cassandra."
+          ]
+        },
+        {
+          "question_type": "mcq",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You're building a fraud detection system that stores transaction records and needs to run complex multi-table JOIN queries across accounts, merchants, and transaction history. Write volume is 5,000 transactions/s and query patterns are unpredictable — analysts write ad-hoc SQL daily. Which storage system fits best?",
+            "options": [
+              {
+                "id": "a",
+                "text": "MongoDB: store each transaction as a document with embedded account and merchant info to avoid JOINs."
+              },
+              {
+                "id": "b",
+                "text": "Cassandra: distribute transaction records across nodes by account_id for high write throughput."
+              },
+              {
+                "id": "c",
+                "text": "PostgreSQL: relational model with foreign keys, indexes, and full SQL support for ad-hoc analyst queries."
+              },
+              {
+                "id": "d",
+                "text": "DynamoDB: single-table design with composite keys to model all access patterns without JOINs."
+              }
+            ],
+            "correctId": "c",
+            "explanation": "PostgreSQL wins because the problem is analyst-driven ad-hoc SQL with complex JOINs across multiple entities — exactly what relational databases are built for. MongoDB can avoid JOINs with embedding, but analysts still need a query language that supports arbitrary cross-collection aggregations, which MongoDB's aggregation pipeline handles poorly for truly unpredictable patterns. Cassandra and DynamoDB both require knowing access patterns upfront to design partition keys — ad-hoc queries that don't align with the partition key result in full-table scans. At 5,000 writes/s, PostgreSQL with connection pooling (PgBouncer) and proper indexing handles the load comfortably."
+          },
+          "hints": [
+            "The key constraint is 'unpredictable ad-hoc SQL queries with multi-table JOINs' — which systems handle this natively?",
+            "NoSQL databases like Cassandra and DynamoDB require known access patterns upfront. Ad-hoc queries against arbitrary columns are expensive.",
+            "PostgreSQL's relational model with SQL, foreign keys, and indexes is purpose-built for complex, flexible queries across multiple tables."
           ]
         }
       ]
@@ -131,7 +225,12 @@
           "Vitess (used by YouTube and Slack) provides transparent horizontal sharding for MySQL with query rewriting",
           "MongoDB auto-sharding uses a configurable shard key with a range or hashed partitioning strategy"
         ],
-        "related_topics": ["Consistent Hashing", "Partitioning", "Replication", "SQL vs NoSQL"]
+        "related_topics": [
+          "Consistent Hashing",
+          "Partitioning",
+          "Replication",
+          "SQL vs NoSQL"
+        ]
       },
       "questions": [
         {
@@ -147,7 +246,12 @@
               "term": "Database Sharding",
               "definition": "Horizontal partitioning of a database across multiple nodes, where each shard holds a distinct subset of rows. Shard membership is determined by a shard key, making the system scale writes and storage linearly with node count.",
               "example": "Instagram shards its user database by user_id: shard 0 holds users 0–10M, shard 1 holds 10M–20M, etc. A user's entire data lives on one shard, making per-user queries fast without cross-shard joins.",
-              "tags": ["sharding", "horizontal-scaling", "database", "partitioning"]
+              "tags": [
+                "sharding",
+                "horizontal-scaling",
+                "database",
+                "partitioning"
+              ]
             }
           },
           "hints": [
@@ -161,8 +265,16 @@
           "level_tag": "mid",
           "content": {
             "scenario": "You're sharding a social platform's post table. Celebrity users have 100M followers and generate 10x more reads than average users. You need to choose a shard key.",
-            "optionA": { "name": "Shard by author_id (user)", "icon": "👤", "desc": "All posts by one user on one shard" },
-            "optionB": { "name": "Shard by post_id (hash)", "icon": "#️⃣", "desc": "Posts distributed evenly by hash of post ID" },
+            "optionA": {
+              "name": "Shard by author_id (user)",
+              "icon": "👤",
+              "desc": "All posts by one user on one shard"
+            },
+            "optionB": {
+              "name": "Shard by post_id (hash)",
+              "icon": "#️⃣",
+              "desc": "Posts distributed evenly by hash of post ID"
+            },
             "correct": "B",
             "explanation": "Sharding by author_id creates hot shards for celebrity users — Beyoncé's shard receives 10x the traffic of an average user's shard, defeating the purpose of sharding. Sharding by post_id hash distributes posts uniformly across all shards regardless of author popularity, giving even load. The trade-off is that fetching all posts by a single author requires a scatter-gather across all shards, but for a read-heavy feed system, even shard load is more critical."
           },
@@ -177,8 +289,16 @@
           "level_tag": "mid",
           "content": {
             "scenario": "An IoT platform stores 1 billion sensor readings per day with timestamps. The most common query is 'get all readings for device X between time T1 and T2.' You need to shard 10 years of data.",
-            "optionA": { "name": "Range Sharding by timestamp", "icon": "📅", "desc": "Shard 1: Jan–Mar, Shard 2: Apr–Jun, etc." },
-            "optionB": { "name": "Hash Sharding by device_id", "icon": "#️⃣", "desc": "Readings distributed by hash of device ID" },
+            "optionA": {
+              "name": "Range Sharding by timestamp",
+              "icon": "📅",
+              "desc": "Shard 1: Jan–Mar, Shard 2: Apr–Jun, etc."
+            },
+            "optionB": {
+              "name": "Hash Sharding by device_id",
+              "icon": "#️⃣",
+              "desc": "Readings distributed by hash of device ID"
+            },
             "correct": "B",
             "explanation": "Range sharding by timestamp creates a write hotspot: all current sensor readings land on the 'current' shard while historical shards sit idle. Hash sharding by device_id distributes writes evenly across shards and optimizes the primary query — all readings for device X live on one shard, making time-range queries for that device a single-shard scan. The device_id shard key matches the query shape perfectly."
           },
@@ -194,11 +314,31 @@
           "content": {
             "scenario": "Put these steps in the correct order for resharding a database from 4 shards to 8 shards:",
             "items": [
-              { "id": "a", "text": "Provision 4 new shard nodes alongside existing 4", "correctPos": 0 },
-              { "id": "b", "text": "Copy data for migrating key ranges from old shards to new", "correctPos": 1 },
-              { "id": "c", "text": "Enable dual-write: writes go to both old and new shards", "correctPos": 2 },
-              { "id": "d", "text": "Verify new shards are caught up and consistent", "correctPos": 3 },
-              { "id": "e", "text": "Update routing layer to direct traffic to new shards; retire old", "correctPos": 4 }
+              {
+                "id": "a",
+                "text": "Provision 4 new shard nodes alongside existing 4",
+                "correctPos": 0
+              },
+              {
+                "id": "b",
+                "text": "Copy data for migrating key ranges from old shards to new",
+                "correctPos": 1
+              },
+              {
+                "id": "c",
+                "text": "Enable dual-write: writes go to both old and new shards",
+                "correctPos": 2
+              },
+              {
+                "id": "d",
+                "text": "Verify new shards are caught up and consistent",
+                "correctPos": 3
+              },
+              {
+                "id": "e",
+                "text": "Update routing layer to direct traffic to new shards; retire old",
+                "correctPos": 4
+              }
             ],
             "explanation": "Provisioning first ensures new nodes are ready before any data movement begins. Dual-write (step 3) keeps new shards current while the bulk copy completes. Consistency verification (step 4) is critical before cutting over — routing to inconsistent shards would serve stale or missing data. The routing layer cutover is the last atomic switch, after which old shards can be safely decommissioned."
           },
@@ -214,16 +354,64 @@
           "content": {
             "scenario": "Match each sharding challenge to its standard mitigation:",
             "pairs": [
-              { "left": "Hot shard (celebrity user)", "right": "Shard further or replicate hot partition for reads", "id": "hs" },
-              { "left": "Cross-shard JOIN", "right": "Denormalize or run scatter-gather in application layer", "id": "cj" },
-              { "left": "Uneven key distribution", "right": "Use hash-based shard key instead of range", "id": "uk" },
-              { "left": "Resharding cost", "right": "Consistent hashing to minimize key movement on resize", "id": "rc" }
+              {
+                "left": "Hot shard (celebrity user)",
+                "right": "Shard further or replicate hot partition for reads",
+                "id": "hs"
+              },
+              {
+                "left": "Cross-shard JOIN",
+                "right": "Denormalize or run scatter-gather in application layer",
+                "id": "cj"
+              },
+              {
+                "left": "Uneven key distribution",
+                "right": "Use hash-based shard key instead of range",
+                "id": "uk"
+              },
+              {
+                "left": "Resharding cost",
+                "right": "Consistent hashing to minimize key movement on resize",
+                "id": "rc"
+              }
             ]
           },
           "hints": [
             "Consistent hashing specifically solves the resharding cost problem — it minimizes how many keys move when nodes are added",
             "Cross-shard JOINs can't be solved inside the DB — the fix is either data model changes or application-layer fan-out",
             "Hot shard → replicate. Cross-shard JOIN → denormalize. Uneven distribution → hash key. Resharding cost → consistent hashing."
+          ]
+        },
+        {
+          "question_type": "mcq",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You shard a social network's user table across 8 shards by user_id % 8. A celebrity user has 50M followers. When users fetch the celebrity's profile, all reads hit the same shard, causing 10x higher CPU on that node vs others. Which approach best resolves this hot shard?",
+            "options": [
+              {
+                "id": "a",
+                "text": "Re-shard to 16 nodes using user_id % 16 to distribute load more evenly."
+              },
+              {
+                "id": "b",
+                "text": "Add a read replica for the hot shard and route celebrity profile reads to the replica."
+              },
+              {
+                "id": "c",
+                "text": "Cache the celebrity profile in Redis with a 60-second TTL to absorb read traffic at the application layer."
+              },
+              {
+                "id": "d",
+                "text": "Migrate the celebrity's row to a dedicated shard and store a forwarding pointer in the original shard."
+              }
+            ],
+            "correctId": "c",
+            "explanation": "Caching the celebrity profile in Redis directly addresses the hot-read pattern: 50M followers requesting the same static profile object is the ideal cache use case. With a 60-second TTL the cache absorbs virtually all read traffic, reducing shard load to near zero for those reads. Re-sharding to 16 nodes doubles infrastructure cost but the celebrity's row still maps to a single node — the hot shard problem persists. A read replica helps but adds replication lag and still couples reads to the hot DB cluster. A dedicated shard with forwarding adds operational complexity and requires all reads to do a two-hop lookup."
+          },
+          "hints": [
+            "Re-sharding changes N, but the celebrity's data still maps to a single shard — does that solve the problem?",
+            "The hot shard is caused by millions of reads for the same single row. Where else could you serve that row without hitting the database?",
+            "A cache layer (Redis) with a 60s TTL absorbs celebrity profile reads at the app tier, reducing the hot shard to near zero reads."
           ]
         }
       ]
@@ -244,7 +432,12 @@
           "Amazon RDS Multi-AZ uses synchronous replication for automated failover with no data loss",
           "Netflix uses Cassandra's tunable replication (typically RF=3, quorum writes) for their viewing history store"
         ],
-        "related_topics": ["Database Sharding", "ACID vs BASE", "CAP Theorem", "Connection Pooling"]
+        "related_topics": [
+          "Database Sharding",
+          "ACID vs BASE",
+          "CAP Theorem",
+          "Connection Pooling"
+        ]
       },
       "questions": [
         {
@@ -260,7 +453,12 @@
               "term": "Read Replicas",
               "definition": "Secondary database nodes that receive a copy of all data from the primary via replication logs, and serve read-only queries. The primary handles all writes; replicas scale read throughput horizontally.",
               "example": "Instagram uses PostgreSQL read replicas to serve profile and feed reads. With 10 replicas, read capacity is 10x the primary's — each replica independently serves a portion of the 95% read traffic.",
-              "tags": ["replication", "read-replicas", "database", "scalability"]
+              "tags": [
+                "replication",
+                "read-replicas",
+                "database",
+                "scalability"
+              ]
             }
           },
           "hints": [
@@ -274,8 +472,16 @@
           "level_tag": "mid",
           "content": {
             "scenario": "A healthcare app writes patient medication records. After writing, the user's dashboard immediately re-reads the same record. With asynchronous replication, the replica may lag 50–200ms behind the primary.",
-            "optionA": { "name": "Read from replica (async)", "icon": "📋", "desc": "Lower latency; replica may lag 50–200ms" },
-            "optionB": { "name": "Read from primary after write", "icon": "🏆", "desc": "Always fresh; increases primary read load" },
+            "optionA": {
+              "name": "Read from replica (async)",
+              "icon": "📋",
+              "desc": "Lower latency; replica may lag 50–200ms"
+            },
+            "optionB": {
+              "name": "Read from primary after write",
+              "icon": "🏆",
+              "desc": "Always fresh; increases primary read load"
+            },
             "correct": "B",
             "explanation": "For read-after-write consistency in a healthcare context, reading from the primary after a write guarantees the user sees exactly what was just saved. A 50–200ms replica lag means the dashboard could show an outdated medication record immediately after a doctor updates it — a patient safety risk. Routing the user's own reads to the primary for a short window after their write (sticky reads) is the standard pattern."
           },
@@ -290,8 +496,16 @@
           "level_tag": "senior",
           "content": {
             "scenario": "A global payment platform has primary DB in US-East. Users in Europe experience 120ms write latency because every write crosses the Atlantic. They want writes acknowledged in under 20ms in Europe.",
-            "optionA": { "name": "Add EU Read Replica", "icon": "📋", "desc": "EU users read locally; writes still go to US-East" },
-            "optionB": { "name": "Multi-Leader Replication", "icon": "🌍", "desc": "EU primary accepts writes; syncs with US asynchronously" },
+            "optionA": {
+              "name": "Add EU Read Replica",
+              "icon": "📋",
+              "desc": "EU users read locally; writes still go to US-East"
+            },
+            "optionB": {
+              "name": "Multi-Leader Replication",
+              "icon": "🌍",
+              "desc": "EU primary accepts writes; syncs with US asynchronously"
+            },
             "correct": "B",
             "explanation": "Read replicas only solve read latency — writes still cross the Atlantic to the US primary, keeping write latency at 120ms. Multi-leader replication lets the EU node accept writes locally (sub-20ms), then asynchronously propagates to US-East. The trade-off is write conflict resolution: if the same record is written in both regions simultaneously, the system needs a conflict resolution strategy (last-write-wins, CRDTs, or app-level merging)."
           },
@@ -307,11 +521,31 @@
           "content": {
             "scenario": "Put these steps in the correct order for promoting a read replica to primary after the primary fails:",
             "items": [
-              { "id": "a", "text": "Primary node becomes unreachable (health checks fail)", "correctPos": 0 },
-              { "id": "b", "text": "Monitoring detects failure; initiates failover process", "correctPos": 1 },
-              { "id": "c", "text": "Select most up-to-date replica (least replication lag)", "correctPos": 2 },
-              { "id": "d", "text": "Promote selected replica to primary (stop replication, enable writes)", "correctPos": 3 },
-              { "id": "e", "text": "Update DNS or load balancer to point clients to new primary", "correctPos": 4 }
+              {
+                "id": "a",
+                "text": "Primary node becomes unreachable (health checks fail)",
+                "correctPos": 0
+              },
+              {
+                "id": "b",
+                "text": "Monitoring detects failure; initiates failover process",
+                "correctPos": 1
+              },
+              {
+                "id": "c",
+                "text": "Select most up-to-date replica (least replication lag)",
+                "correctPos": 2
+              },
+              {
+                "id": "d",
+                "text": "Promote selected replica to primary (stop replication, enable writes)",
+                "correctPos": 3
+              },
+              {
+                "id": "e",
+                "text": "Update DNS or load balancer to point clients to new primary",
+                "correctPos": 4
+              }
             ],
             "explanation": "Selecting the least-lagged replica (step 3) is critical — promoting a significantly lagged replica means recent writes are lost. The replica with the highest replication log position is the safest choice. DNS/LB update (step 5) is last because the new primary must be write-ready before traffic is redirected to avoid lost writes during the switchover."
           },
@@ -327,16 +561,64 @@
           "content": {
             "scenario": "Match each replication term to its definition:",
             "pairs": [
-              { "left": "Replication Lag", "right": "Delay between primary write and replica applying the change", "id": "rl" },
-              { "left": "Semi-synchronous", "right": "At least one replica confirms before primary acknowledges", "id": "ss" },
-              { "left": "Failover", "right": "Promoting a replica to primary after the primary fails", "id": "fo" },
-              { "left": "Binlog / WAL", "right": "Write-ahead log used to stream changes from primary to replicas", "id": "wl" }
+              {
+                "left": "Replication Lag",
+                "right": "Delay between primary write and replica applying the change",
+                "id": "rl"
+              },
+              {
+                "left": "Semi-synchronous",
+                "right": "At least one replica confirms before primary acknowledges",
+                "id": "ss"
+              },
+              {
+                "left": "Failover",
+                "right": "Promoting a replica to primary after the primary fails",
+                "id": "fo"
+              },
+              {
+                "left": "Binlog / WAL",
+                "right": "Write-ahead log used to stream changes from primary to replicas",
+                "id": "wl"
+              }
             ]
           },
           "hints": [
             "WAL (Write-Ahead Log) or binlog is the mechanism — the file MySQL/PostgreSQL writes before changes are applied, used as the replication stream",
             "Semi-synchronous is the middle ground between fully synchronous (all replicas confirm) and fully asynchronous (no confirmation)",
             "Replication Lag: timing gap. Semi-sync: one-replica confirmation. Failover: replica promotion. WAL/Binlog: change stream mechanism."
+          ]
+        },
+        {
+          "question_type": "mcq",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Your payment service uses a single PostgreSQL primary. Writes must never be lost. A network partition separates the primary from its replica for 30 seconds. During the partition, which replication mode keeps writes safe at the cost of some availability?",
+            "options": [
+              {
+                "id": "a",
+                "text": "Asynchronous replication: primary commits immediately; replica catches up after partition heals."
+              },
+              {
+                "id": "b",
+                "text": "Synchronous replication: primary waits for at least one replica to confirm WAL receipt before committing."
+              },
+              {
+                "id": "c",
+                "text": "Semi-synchronous replication: primary waits for replica ACK only for writes above a configurable size threshold."
+              },
+              {
+                "id": "d",
+                "text": "Multi-master replication: both nodes accept writes during the partition and reconcile conflicts after."
+              }
+            ],
+            "correctId": "b",
+            "explanation": "Synchronous replication guarantees zero data loss (RPO = 0): the primary refuses to commit until at least one replica acknowledges the WAL record. During the 30-second partition, the primary will block new writes — sacrificing availability — rather than committing to an unacknowledged state. This is the correct trade-off for a payment system where durability is non-negotiable. Asynchronous replication allows commits without replica ACK, so any writes made during the partition may be lost if the primary crashes before the replica catches up. Semi-synchronous is a compromise but can silently fall back to async. Multi-master creates conflict resolution complexity that's unacceptable in financial systems."
+          },
+          "hints": [
+            "The constraint is 'writes must never be lost' — which replication mode blocks the commit until durability on another node is confirmed?",
+            "Async replication ACKs the commit before the replica gets the data. If the primary crashes during the partition, those writes are gone.",
+            "Synchronous replication: primary waits for WAL ACK from replica before committing — zero data loss, but writes block during partition."
           ]
         }
       ]
@@ -357,7 +639,12 @@
           "LinkedIn uses covering indexes for member profile queries — the index includes all returned columns, avoiding table lookups",
           "GitHub's MySQL performance issues at scale were largely solved by adding composite indexes on (repo_id, created_at) for time-range queries"
         ],
-        "related_topics": ["Database Sharding", "SQL vs NoSQL", "Partitioning", "Connection Pooling"]
+        "related_topics": [
+          "Database Sharding",
+          "SQL vs NoSQL",
+          "Partitioning",
+          "Connection Pooling"
+        ]
       },
       "questions": [
         {
@@ -373,7 +660,12 @@
               "term": "Database Index (B-tree)",
               "definition": "A sorted B-tree structure on one or more columns that lets the database find matching rows in O(log N) time instead of scanning all N rows. The index stores column values plus pointers to the actual table rows.",
               "example": "Adding `CREATE INDEX idx_orders_user ON orders(user_id)` turns the 8-second full table scan into a sub-millisecond B-tree lookup — the DB navigates 3–4 B-tree levels to find user 12345's rows directly.",
-              "tags": ["indexing", "b-tree", "query-optimization", "database"]
+              "tags": [
+                "indexing",
+                "b-tree",
+                "query-optimization",
+                "database"
+              ]
             }
           },
           "hints": [
@@ -387,8 +679,16 @@
           "level_tag": "mid",
           "content": {
             "scenario": "A query filters by `WHERE status = 'active' AND created_at > '2024-01-01' ORDER BY created_at DESC`. The table has 200M rows. You need to add exactly one composite index.",
-            "optionA": { "name": "INDEX ON (status, created_at)", "icon": "🔑", "desc": "Filter by status first, then range on date" },
-            "optionB": { "name": "INDEX ON (created_at, status)", "icon": "🔑", "desc": "Filter by date range first, then status" },
+            "optionA": {
+              "name": "INDEX ON (status, created_at)",
+              "icon": "🔑",
+              "desc": "Filter by status first, then range on date"
+            },
+            "optionB": {
+              "name": "INDEX ON (created_at, status)",
+              "icon": "🔑",
+              "desc": "Filter by date range first, then status"
+            },
             "correct": "A",
             "explanation": "For B-tree composite indexes, high-selectivity equality filters should come first. `status = 'active'` is an equality predicate that immediately narrows the result set (e.g., 30% of rows). `created_at > '2024-01-01'` is a range predicate. With (status, created_at), the DB uses status to narrow to active rows, then does a range scan within that subset — the ORDER BY is also satisfied by the index. Reversing the order would range-scan all rows by date first, then filter by status."
           },
@@ -403,8 +703,16 @@
           "level_tag": "mid",
           "content": {
             "scenario": "A write-heavy IoT platform ingests 100,000 sensor readings per second. The readings table has 12 indexes for various reporting queries. Ingestion latency has grown from 5ms to 80ms.",
-            "optionA": { "name": "Keep all 12 indexes", "icon": "📊", "desc": "All reporting queries remain fast" },
-            "optionB": { "name": "Audit and drop unused indexes", "icon": "🗑️", "desc": "Reduce write overhead; rebuild if needed" },
+            "optionA": {
+              "name": "Keep all 12 indexes",
+              "icon": "📊",
+              "desc": "All reporting queries remain fast"
+            },
+            "optionB": {
+              "name": "Audit and drop unused indexes",
+              "icon": "🗑️",
+              "desc": "Reduce write overhead; rebuild if needed"
+            },
             "correct": "B",
             "explanation": "Every index must be updated on every INSERT, so 12 indexes on a write-heavy table means each ingestion write triggers 12 index tree updates. At 100K writes/second, this is 1.2M index write operations/second. Dropping indexes that aren't used by production queries — identifiable via pg_stat_user_indexes or MySQL's index usage statistics — directly reduces write amplification. The 80ms latency strongly suggests index maintenance is the bottleneck."
           },
@@ -420,11 +728,31 @@
           "content": {
             "scenario": "Put these steps in the correct order for diagnosing and fixing a slow database query:",
             "items": [
-              { "id": "a", "text": "Identify slow query via slow query log or APM metrics", "correctPos": 0 },
-              { "id": "b", "text": "Run EXPLAIN (or EXPLAIN ANALYZE) to see the query plan", "correctPos": 1 },
-              { "id": "c", "text": "Identify full table scans or missing index conditions in the plan", "correctPos": 2 },
-              { "id": "d", "text": "Add appropriate index (consider composite key column order)", "correctPos": 3 },
-              { "id": "e", "text": "Verify improved plan and latency in staging before deploying", "correctPos": 4 }
+              {
+                "id": "a",
+                "text": "Identify slow query via slow query log or APM metrics",
+                "correctPos": 0
+              },
+              {
+                "id": "b",
+                "text": "Run EXPLAIN (or EXPLAIN ANALYZE) to see the query plan",
+                "correctPos": 1
+              },
+              {
+                "id": "c",
+                "text": "Identify full table scans or missing index conditions in the plan",
+                "correctPos": 2
+              },
+              {
+                "id": "d",
+                "text": "Add appropriate index (consider composite key column order)",
+                "correctPos": 3
+              },
+              {
+                "id": "e",
+                "text": "Verify improved plan and latency in staging before deploying",
+                "correctPos": 4
+              }
             ],
             "explanation": "EXPLAIN must precede any indexing decision — guessing which index to add without reading the query plan often creates indexes that aren't used. The plan reveals which step is expensive (seq scan, sort, nested loop join). Validating in staging (step 5) matters because adding an index on a large table takes time and locks on some databases, and the optimizer may not use the new index as expected."
           },
@@ -440,16 +768,64 @@
           "content": {
             "scenario": "Match each index type to its best-fit use case:",
             "pairs": [
-              { "left": "B-tree Index", "right": "Equality, range queries, and ORDER BY on any column", "id": "bt" },
-              { "left": "Hash Index", "right": "Exact-match equality lookups only — no range support", "id": "hi" },
-              { "left": "Covering Index", "right": "Index includes all SELECT columns — avoids table row fetch", "id": "ci" },
-              { "left": "Partial Index", "right": "Index only rows matching a WHERE condition to reduce size", "id": "pi" }
+              {
+                "left": "B-tree Index",
+                "right": "Equality, range queries, and ORDER BY on any column",
+                "id": "bt"
+              },
+              {
+                "left": "Hash Index",
+                "right": "Exact-match equality lookups only — no range support",
+                "id": "hi"
+              },
+              {
+                "left": "Covering Index",
+                "right": "Index includes all SELECT columns — avoids table row fetch",
+                "id": "ci"
+              },
+              {
+                "left": "Partial Index",
+                "right": "Index only rows matching a WHERE condition to reduce size",
+                "id": "pi"
+              }
             ]
           },
           "hints": [
             "Partial Index is unusual — it indexes a subset of rows, e.g., only WHERE status='active', making it smaller and faster",
             "Covering Index and B-tree are easy to confuse: a covering index is a B-tree index that happens to include all queried columns",
             "B-tree: general purpose. Hash: equality-only speed. Covering: avoid row lookup. Partial: index subset of rows."
+          ]
+        },
+        {
+          "question_type": "mcq",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "An e-commerce database has an `orders` table with 500M rows. The most common query is: `SELECT * FROM orders WHERE user_id = ? AND created_at > ? ORDER BY created_at DESC LIMIT 20`. Write volume is low (1% of reads). Which index strategy best serves this query?",
+            "options": [
+              {
+                "id": "a",
+                "text": "Single-column index on user_id only."
+              },
+              {
+                "id": "b",
+                "text": "Single-column index on created_at only."
+              },
+              {
+                "id": "c",
+                "text": "Composite index on (user_id, created_at DESC)."
+              },
+              {
+                "id": "d",
+                "text": "Full-text index on the orders table for flexible search."
+              }
+            ],
+            "correctId": "c",
+            "explanation": "A composite index on (user_id, created_at DESC) satisfies the query entirely from the index: the leftmost column filters by user_id (equality), then the second column handles the range filter and ORDER BY in a single index scan — no sort step needed. A user_id-only index still requires fetching all of a user's orders and sorting them at query time. A created_at-only index would scan millions of recent rows across all users to find the right user_id — highly inefficient for point lookups. Since write volume is only 1%, the overhead of maintaining the composite index is negligible. The query is covered end-to-end by the composite index."
+          },
+          "hints": [
+            "The query filters on user_id (equality) AND created_at (range), then sorts by created_at. Can a single-column index serve all three operations?",
+            "A composite index (a, b) can satisfy equality on 'a' and range/sort on 'b' in one pass — exactly matching the query pattern.",
+            "Composite index on (user_id, created_at DESC): filters by user_id, then scans the range in order — no separate sort needed."
           ]
         }
       ]
@@ -470,7 +846,12 @@
           "Amazon shopping cart uses a BASE/eventually consistent model — showing a slightly stale cart is acceptable; refusing the page is not",
           "Google Spanner achieves globally distributed ACID transactions using TrueTime for synchronized commit timestamps"
         ],
-        "related_topics": ["CAP Theorem", "SQL vs NoSQL", "Replication", "Distributed Locking"]
+        "related_topics": [
+          "CAP Theorem",
+          "SQL vs NoSQL",
+          "Replication",
+          "Distributed Locking"
+        ]
       },
       "questions": [
         {
@@ -486,7 +867,12 @@
               "term": "Atomicity (ACID)",
               "definition": "The guarantee that a transaction's operations either all succeed or all fail together — no partial execution is ever visible. If any operation fails, the database rolls back to the state before the transaction started.",
               "example": "Stripe's payment transactions use PostgreSQL atomicity: debiting a customer card and creating an order record are wrapped in one transaction. If the order insert fails, the debit is automatically rolled back — no money lost.",
-              "tags": ["acid", "atomicity", "transactions", "database"]
+              "tags": [
+                "acid",
+                "atomicity",
+                "transactions",
+                "database"
+              ]
             }
           },
           "hints": [
@@ -500,8 +886,16 @@
           "level_tag": "mid",
           "content": {
             "scenario": "A social media platform shows a user's follower count. The count is stored in a separate summary table. Due to replication lag, the count displayed may be 2–3 seconds behind the actual follower table.",
-            "optionA": { "name": "Enforce strong consistency", "icon": "🔒", "desc": "Block reads until all replicas are synchronized" },
-            "optionB": { "name": "Accept eventual consistency", "icon": "🔄", "desc": "Serve from any replica; counts may lag 2–3s" },
+            "optionA": {
+              "name": "Enforce strong consistency",
+              "icon": "🔒",
+              "desc": "Block reads until all replicas are synchronized"
+            },
+            "optionB": {
+              "name": "Accept eventual consistency",
+              "icon": "🔄",
+              "desc": "Serve from any replica; counts may lag 2–3s"
+            },
             "correct": "B",
             "explanation": "Showing a follower count that is 2–3 seconds stale has zero user impact — users cannot perceive the difference. Enforcing strong consistency for this read requires either synchronous replication (adding 50–200ms latency to every follow action globally) or blocking reads until replicas catch up. The cost of strong consistency far exceeds any benefit. This is the canonical example of a BASE trade-off: serve from the fast replica, accept brief staleness."
           },
@@ -516,8 +910,16 @@
           "level_tag": "senior",
           "content": {
             "scenario": "An online ticket booking system sells the last 5 seats for a concert. 1,000 users click 'Buy' simultaneously. Each purchase must read the available count and decrement it atomically. Overselling is not acceptable.",
-            "optionA": { "name": "BASE / Optimistic Concurrency", "icon": "🔄", "desc": "Read count, decrement, check for conflict at commit" },
-            "optionB": { "name": "ACID with Pessimistic Lock", "icon": "🔒", "desc": "SELECT FOR UPDATE locks seat row before decrement" },
+            "optionA": {
+              "name": "BASE / Optimistic Concurrency",
+              "icon": "🔄",
+              "desc": "Read count, decrement, check for conflict at commit"
+            },
+            "optionB": {
+              "name": "ACID with Pessimistic Lock",
+              "icon": "🔒",
+              "desc": "SELECT FOR UPDATE locks seat row before decrement"
+            },
             "correct": "B",
             "explanation": "Overselling tickets is a real financial and legal liability — this requires ACID with pessimistic locking. `SELECT FOR UPDATE` locks the seat inventory row, ensuring only one transaction can decrement it at a time. Optimistic concurrency (BASE) would have most of the 1,000 concurrent transactions failing their commit check and retrying, effectively serializing anyway — but with high abort rate. When correctness is non-negotiable, pessimistic ACID locking is cleaner and more predictable."
           },
@@ -533,11 +935,31 @@
           "content": {
             "scenario": "Put these steps in the correct order for an ACID database transaction (transfer $500 from Account A to Account B):",
             "items": [
-              { "id": "a", "text": "BEGIN TRANSACTION", "correctPos": 0 },
-              { "id": "b", "text": "UPDATE accounts SET balance = balance - 500 WHERE id = 'A'", "correctPos": 1 },
-              { "id": "c", "text": "UPDATE accounts SET balance = balance + 500 WHERE id = 'B'", "correctPos": 2 },
-              { "id": "d", "text": "Verify both balances are non-negative (application constraint check)", "correctPos": 3 },
-              { "id": "e", "text": "COMMIT (makes all changes durable and visible atomically)", "correctPos": 4 }
+              {
+                "id": "a",
+                "text": "BEGIN TRANSACTION",
+                "correctPos": 0
+              },
+              {
+                "id": "b",
+                "text": "UPDATE accounts SET balance = balance - 500 WHERE id = 'A'",
+                "correctPos": 1
+              },
+              {
+                "id": "c",
+                "text": "UPDATE accounts SET balance = balance + 500 WHERE id = 'B'",
+                "correctPos": 2
+              },
+              {
+                "id": "d",
+                "text": "Verify both balances are non-negative (application constraint check)",
+                "correctPos": 3
+              },
+              {
+                "id": "e",
+                "text": "COMMIT (makes all changes durable and visible atomically)",
+                "correctPos": 4
+              }
             ],
             "explanation": "BEGIN opens the transaction boundary — all changes are invisible to other sessions until COMMIT. The constraint check (step 4) happens inside the transaction so it can see the intermediate state (Account A already debited). If the check fails, a ROLLBACK returns both accounts to their original balances. COMMIT at the end makes both changes durable and simultaneously visible — no other session sees Account A debited without Account B credited."
           },
@@ -553,16 +975,64 @@
           "content": {
             "scenario": "Match each ACID property to its guarantee:",
             "pairs": [
-              { "left": "Atomicity", "right": "All operations in a transaction succeed or all are rolled back", "id": "at" },
-              { "left": "Consistency", "right": "Transaction leaves DB in a valid state per all defined rules", "id": "co" },
-              { "left": "Isolation", "right": "Concurrent transactions don't see each other's uncommitted changes", "id": "is" },
-              { "left": "Durability", "right": "Committed data survives crashes via write-ahead log", "id": "du" }
+              {
+                "left": "Atomicity",
+                "right": "All operations in a transaction succeed or all are rolled back",
+                "id": "at"
+              },
+              {
+                "left": "Consistency",
+                "right": "Transaction leaves DB in a valid state per all defined rules",
+                "id": "co"
+              },
+              {
+                "left": "Isolation",
+                "right": "Concurrent transactions don't see each other's uncommitted changes",
+                "id": "is"
+              },
+              {
+                "left": "Durability",
+                "right": "Committed data survives crashes via write-ahead log",
+                "id": "du"
+              }
             ]
           },
           "hints": [
             "Durability is about what happens after COMMIT — the data must survive even if the server crashes immediately after",
             "Consistency is often confused with Isolation: Consistency is about constraint validity; Isolation is about concurrent visibility",
             "Atomicity: all-or-nothing. Consistency: valid state after commit. Isolation: no dirty reads. Durability: survives crash post-commit."
+          ]
+        },
+        {
+          "question_type": "mcq",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You're building a shopping cart service for an e-commerce platform. Cart contents are per-user, updates are frequent (add/remove items every few seconds), and occasional 1-2 second staleness is acceptable. The system must stay available even during partial DB outages. Which consistency model fits?",
+            "options": [
+              {
+                "id": "a",
+                "text": "ACID with serializable isolation: all cart updates are fully consistent transactions."
+              },
+              {
+                "id": "b",
+                "text": "BASE with eventual consistency: updates propagate asynchronously; brief staleness is acceptable for availability."
+              },
+              {
+                "id": "c",
+                "text": "ACID with read committed isolation: reads may see slightly stale data but writes are fully atomic."
+              },
+              {
+                "id": "d",
+                "text": "Two-phase commit (2PC) across multiple DB nodes to guarantee cross-node cart consistency."
+              }
+            ],
+            "correctId": "b",
+            "explanation": "Shopping carts are the canonical BASE use case: high update frequency per user, tolerance for brief staleness, and availability requirement during outages. Amazon's Dynamo paper specifically used shopping carts to demonstrate BASE: a user adding an item must succeed even if a replica is unreachable, and a brief divergence (two versions of the cart) is resolved at read time via conflict resolution. ACID serializable (option A) sacrifices availability during partitions and adds unnecessary locking overhead for simple cart updates. Read committed ACID (option C) is a middle ground but still requires a consistent primary — no availability during outages. 2PC (option D) reduces availability further and adds latency."
+          },
+          "hints": [
+            "The constraint is 'available during partial DB outages AND tolerates brief staleness' — this is describing the CAP theorem trade-off explicitly.",
+            "Shopping carts don't need strict consistency — a 1-second stale view of items doesn't harm the user. What model prioritizes availability over strict consistency?",
+            "BASE (Basically Available, Soft state, Eventually consistent) fits: DynamoDB or Cassandra with eventual consistency keeps the cart available during outages."
           ]
         }
       ]
@@ -583,7 +1053,12 @@
           "MySQL partitions audit log tables by month — old partitions can be dropped instantly (DROP PARTITION) instead of costly DELETE scans",
           "Snowflake uses automatic micro-partitioning (16MB chunks) with metadata-based pruning for data warehouse query acceleration"
         ],
-        "related_topics": ["Database Sharding", "Indexing", "SQL vs NoSQL", "ACID vs BASE"]
+        "related_topics": [
+          "Database Sharding",
+          "Indexing",
+          "SQL vs NoSQL",
+          "ACID vs BASE"
+        ]
       },
       "questions": [
         {
@@ -599,7 +1074,12 @@
               "term": "Table Partitioning (Range)",
               "definition": "Physically dividing a table into segments by a partition key's value range. The database uses partition pruning to skip entire partitions that cannot contain matching rows, dramatically reducing I/O for range queries.",
               "example": "TimescaleDB automatically partitions PostgreSQL time-series tables into weekly chunks. A query for 'last 30 days' scans 4–5 weekly partitions instead of 10 years of data — reducing I/O by 99%.",
-              "tags": ["partitioning", "database", "query-optimization", "time-series"]
+              "tags": [
+                "partitioning",
+                "database",
+                "query-optimization",
+                "time-series"
+              ]
             }
           },
           "hints": [
@@ -613,8 +1093,16 @@
           "level_tag": "mid",
           "content": {
             "scenario": "A logging database stores 100GB of new data per day. After 90 days, logs must be deleted for compliance. The logs table is partitioned by day.",
-            "optionA": { "name": "DELETE WHERE date < cutoff", "icon": "🗑️", "desc": "Row-by-row deletion with WHERE clause" },
-            "optionB": { "name": "DROP PARTITION for old days", "icon": "⚡", "desc": "Detach and drop entire partition metadata" },
+            "optionA": {
+              "name": "DELETE WHERE date < cutoff",
+              "icon": "🗑️",
+              "desc": "Row-by-row deletion with WHERE clause"
+            },
+            "optionB": {
+              "name": "DROP PARTITION for old days",
+              "icon": "⚡",
+              "desc": "Detach and drop entire partition metadata"
+            },
             "correct": "B",
             "explanation": "DROP PARTITION removes an entire partition instantly by dropping its file/segment metadata — it takes milliseconds and generates no undo/redo log. DELETE WHERE date < cutoff must scan and individually mark millions of rows as deleted, generating enormous write amplification in the WAL, bloating the table with dead tuples, and triggering autovacuum. At 100GB/day, 90-day cleanup via DELETE would take hours and crush I/O."
           },
@@ -629,8 +1117,16 @@
           "level_tag": "mid",
           "content": {
             "scenario": "A multi-tenant SaaS database has 10,000 tenants of wildly different sizes. The largest tenant has 500M rows; average tenants have 50K rows. You need to partition the orders table.",
-            "optionA": { "name": "Range partition by tenant_id", "icon": "📊", "desc": "Explicit list of tenant IDs per partition" },
-            "optionB": { "name": "Hash partition by tenant_id", "icon": "#️⃣", "desc": "Evenly distribute tenants across N partitions" },
+            "optionA": {
+              "name": "Range partition by tenant_id",
+              "icon": "📊",
+              "desc": "Explicit list of tenant IDs per partition"
+            },
+            "optionB": {
+              "name": "Hash partition by tenant_id",
+              "icon": "#️⃣",
+              "desc": "Evenly distribute tenants across N partitions"
+            },
             "correct": "B",
             "explanation": "Range partitioning by tenant_id creates wildly uneven partitions: the 500M-row tenant's partition is 10,000x larger than average, destroying the partition pruning benefit and causing hot partition I/O. Hash partitioning distributes tenants across a fixed number of partitions evenly (each partition gets ~1/N of tenants). The large tenant is just one of many in its partition — partition size is bounded. For tenant isolation and even distribution, hash wins."
           },
@@ -646,11 +1142,31 @@
           "content": {
             "scenario": "Put these steps in the correct order to set up monthly range partitioning on a new PostgreSQL orders table:",
             "items": [
-              { "id": "a", "text": "Create parent table with PARTITION BY RANGE (created_at)", "correctPos": 0 },
-              { "id": "b", "text": "Create individual partitions for each month's date range", "correctPos": 1 },
-              { "id": "c", "text": "Create indexes on each partition (or use partition-level indexes)", "correctPos": 2 },
-              { "id": "d", "text": "Insert rows — database routes each row to correct partition automatically", "correctPos": 3 },
-              { "id": "e", "text": "Schedule monthly job to create next month's partition in advance", "correctPos": 4 }
+              {
+                "id": "a",
+                "text": "Create parent table with PARTITION BY RANGE (created_at)",
+                "correctPos": 0
+              },
+              {
+                "id": "b",
+                "text": "Create individual partitions for each month's date range",
+                "correctPos": 1
+              },
+              {
+                "id": "c",
+                "text": "Create indexes on each partition (or use partition-level indexes)",
+                "correctPos": 2
+              },
+              {
+                "id": "d",
+                "text": "Insert rows — database routes each row to correct partition automatically",
+                "correctPos": 3
+              },
+              {
+                "id": "e",
+                "text": "Schedule monthly job to create next month's partition in advance",
+                "correctPos": 4
+              }
             ],
             "explanation": "The parent table definition (step 1) establishes the partition key and strategy. Individual partitions (step 2) must exist before data is inserted — PostgreSQL will error if a row's partition key doesn't match any partition. Indexes are per-partition in PostgreSQL (step 3). Step 5 is operationally critical: if December's partition doesn't exist when December begins, all inserts fail. Always pre-create the next partition before it's needed."
           },
@@ -666,16 +1182,64 @@
           "content": {
             "scenario": "Match each partitioning strategy to its ideal use case:",
             "pairs": [
-              { "left": "Range Partitioning", "right": "Time-series data queried by date range", "id": "rp" },
-              { "left": "Hash Partitioning", "right": "Even distribution across N partitions for tenant isolation", "id": "hp" },
-              { "left": "List Partitioning", "right": "Categorical values like country code or status enum", "id": "lp" },
-              { "left": "Composite Partitioning", "right": "Sub-partition by hash within range partitions for huge tables", "id": "cp" }
+              {
+                "left": "Range Partitioning",
+                "right": "Time-series data queried by date range",
+                "id": "rp"
+              },
+              {
+                "left": "Hash Partitioning",
+                "right": "Even distribution across N partitions for tenant isolation",
+                "id": "hp"
+              },
+              {
+                "left": "List Partitioning",
+                "right": "Categorical values like country code or status enum",
+                "id": "lp"
+              },
+              {
+                "left": "Composite Partitioning",
+                "right": "Sub-partition by hash within range partitions for huge tables",
+                "id": "cp"
+              }
             ]
           },
           "hints": [
             "List Partitioning is for discrete named values — e.g., partition by region ('US', 'EU', 'APAC')",
             "Composite partitioning is used when a single strategy isn't granular enough — e.g., range by year then hash by tenant within each year",
             "Range: time-series. Hash: even distribution. List: categorical values. Composite: two-level partitioning for very large tables."
+          ]
+        },
+        {
+          "question_type": "mcq",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "You're partitioning a time-series events table (10TB, 1B rows) in PostgreSQL. The most common query pattern is: `WHERE tenant_id = ? AND event_time BETWEEN ? AND ?`. Most tenants are small, but 3 enterprise tenants generate 70% of all rows. Which partitioning strategy works best?",
+            "options": [
+              {
+                "id": "a",
+                "text": "Range partition by event_time (monthly): partition pruning eliminates old months, but each partition still contains all tenants."
+              },
+              {
+                "id": "b",
+                "text": "Hash partition by tenant_id (16 buckets): distributes rows evenly but hot tenants still hit the same bucket."
+              },
+              {
+                "id": "c",
+                "text": "Composite partition: range by event_time (monthly), then sub-partition by tenant_id hash within each month."
+              },
+              {
+                "id": "d",
+                "text": "List partition by tenant_id: give each of the 3 hot tenants their own partition; all others share one 'default' partition."
+              }
+            ],
+            "correctId": "c",
+            "explanation": "Composite partitioning combines the strengths of both strategies: range partitioning by event_time allows partition pruning for time-bound queries (eliminating irrelevant months), while sub-partitioning by tenant_id distributes rows within each time slice to avoid hot partitions. The query uses both tenant_id and event_time — a pure time partition still scans all tenants within the range, and a pure hash partition loses time-based pruning. List partitioning (option D) could isolate hot tenants but creates 'default' partition bloat and requires schema changes as tenants grow."
+          },
+          "hints": [
+            "The query filters on both tenant_id and event_time — a single-dimension partition can only prune one of those filters.",
+            "Range partitioning by time lets you drop old partitions. Partitioning by tenant isolates hot tenants. Can you combine both?",
+            "Composite partition: range by event_time (prune old months) → sub-partition by tenant_id hash (isolate hot tenants within each month)."
           ]
         }
       ]
@@ -696,7 +1260,12 @@
           "AWS RDS Proxy provides managed connection pooling for serverless Lambda functions connecting to Aurora/RDS",
           "GitHub uses ProxySQL to pool MySQL connections across hundreds of application servers"
         ],
-        "related_topics": ["Replication", "Database Sharding", "SQL vs NoSQL", "Scalability Patterns"]
+        "related_topics": [
+          "Replication",
+          "Database Sharding",
+          "SQL vs NoSQL",
+          "Scalability Patterns"
+        ]
       },
       "questions": [
         {
@@ -712,7 +1281,12 @@
               "term": "Connection Pooling",
               "definition": "A proxy that maintains a fixed pool of real database connections and hands them out to application requests — thousands of app requests share a small number of actual DB connections, preventing connection exhaustion.",
               "example": "Supabase runs PgBouncer between Next.js functions and PostgreSQL. 1,000 serverless function instances share 20 real PostgreSQL connections via transaction-mode pooling — each function borrows a connection for the duration of one query, then returns it.",
-              "tags": ["connection-pooling", "database", "serverless", "pgbouncer"]
+              "tags": [
+                "connection-pooling",
+                "database",
+                "serverless",
+                "pgbouncer"
+              ]
             }
           },
           "hints": [
@@ -726,8 +1300,16 @@
           "level_tag": "mid",
           "content": {
             "scenario": "A web app uses PgBouncer for connection pooling. Some API endpoints use PostgreSQL session variables (SET search_path, SET app.current_user) to implement row-level security. Under heavy load, users see other users' data.",
-            "optionA": { "name": "Transaction-mode Pooling", "icon": "⚡", "desc": "Connection reused per transaction; session state not preserved" },
-            "optionB": { "name": "Session-mode Pooling", "icon": "🔗", "desc": "Connection held for entire user session" },
+            "optionA": {
+              "name": "Transaction-mode Pooling",
+              "icon": "⚡",
+              "desc": "Connection reused per transaction; session state not preserved"
+            },
+            "optionB": {
+              "name": "Session-mode Pooling",
+              "icon": "🔗",
+              "desc": "Connection held for entire user session"
+            },
             "correct": "B",
             "explanation": "Transaction-mode pooling reuses connections across different users after each transaction. Session variables set by User A's transaction persist on the connection and are seen by User B's subsequent transaction on the same pooled connection — a data leak. Session-mode pooling assigns a dedicated pooled connection for the full user session, preserving SET variables. The cost is lower multiplexing ratio, but correctness requires it when session state is used for security."
           },
@@ -742,8 +1324,16 @@
           "level_tag": "mid",
           "content": {
             "scenario": "A startup deploys 10 microservices, each with its own application-level connection pool of 10 connections. PostgreSQL max_connections = 100. A new microservice is added, requiring 10 more connections. The DB hits 110 connections and starts rejecting.",
-            "optionA": { "name": "Application-level Pool per Service", "icon": "📦", "desc": "Each service manages its own pool independently" },
-            "optionB": { "name": "Shared External Proxy (PgBouncer)", "icon": "🔀", "desc": "All services share one pool; proxy manages DB connections" },
+            "optionA": {
+              "name": "Application-level Pool per Service",
+              "icon": "📦",
+              "desc": "Each service manages its own pool independently"
+            },
+            "optionB": {
+              "name": "Shared External Proxy (PgBouncer)",
+              "icon": "🔀",
+              "desc": "All services share one pool; proxy manages DB connections"
+            },
             "correct": "B",
             "explanation": "Application-level pools scale linearly with microservice count — 10 services × 10 connections = 100, leaving no headroom. Adding service 11 exceeds the limit. A shared external PgBouncer pool accepts connections from all 11 services but multiplexes them onto a fixed number of real PostgreSQL connections (e.g., 20), regardless of how many services exist. The multiplexing ratio improves as services are added, not worsens."
           },
@@ -759,11 +1349,31 @@
           "content": {
             "scenario": "Put these steps in the correct order for a query flowing through PgBouncer in transaction-mode pooling:",
             "items": [
-              { "id": "a", "text": "Application opens connection to PgBouncer", "correctPos": 0 },
-              { "id": "b", "text": "PgBouncer assigns an idle real DB connection from the pool", "correctPos": 1 },
-              { "id": "c", "text": "Application sends SQL query; PgBouncer forwards to assigned DB connection", "correctPos": 2 },
-              { "id": "d", "text": "Database executes query and returns result through PgBouncer to app", "correctPos": 3 },
-              { "id": "e", "text": "Transaction ends; PgBouncer returns DB connection to pool for reuse", "correctPos": 4 }
+              {
+                "id": "a",
+                "text": "Application opens connection to PgBouncer",
+                "correctPos": 0
+              },
+              {
+                "id": "b",
+                "text": "PgBouncer assigns an idle real DB connection from the pool",
+                "correctPos": 1
+              },
+              {
+                "id": "c",
+                "text": "Application sends SQL query; PgBouncer forwards to assigned DB connection",
+                "correctPos": 2
+              },
+              {
+                "id": "d",
+                "text": "Database executes query and returns result through PgBouncer to app",
+                "correctPos": 3
+              },
+              {
+                "id": "e",
+                "text": "Transaction ends; PgBouncer returns DB connection to pool for reuse",
+                "correctPos": 4
+              }
             ],
             "explanation": "In transaction mode, the real DB connection is held only for the duration of one transaction (steps 2–4), then returned to the pool (step 5). The app's connection to PgBouncer (step 1) stays open, but it's decoupled from the real DB connection. This is why 1,000 app connections can share 20 real DB connections — each real connection is idle most of the time between transactions."
           },
@@ -779,16 +1389,64 @@
           "content": {
             "scenario": "Match each connection pooling term to its definition:",
             "pairs": [
-              { "left": "Transaction Mode", "right": "Real DB connection held only for one transaction's duration", "id": "tm" },
-              { "left": "Session Mode", "right": "Real DB connection held for entire client session", "id": "sm" },
-              { "left": "Pool Size", "right": "Maximum number of real DB connections the pooler maintains", "id": "ps" },
-              { "left": "Connection Queue", "right": "Waiting list for app requests when all pool connections are busy", "id": "cq" }
+              {
+                "left": "Transaction Mode",
+                "right": "Real DB connection held only for one transaction's duration",
+                "id": "tm"
+              },
+              {
+                "left": "Session Mode",
+                "right": "Real DB connection held for entire client session",
+                "id": "sm"
+              },
+              {
+                "left": "Pool Size",
+                "right": "Maximum number of real DB connections the pooler maintains",
+                "id": "ps"
+              },
+              {
+                "left": "Connection Queue",
+                "right": "Waiting list for app requests when all pool connections are busy",
+                "id": "cq"
+              }
             ]
           },
           "hints": [
             "Pool Size is the key tuning parameter — too small and requests queue; too large and the DB runs out of resources",
             "Connection Queue is what happens when pool size is exhausted — requests wait rather than being rejected immediately",
             "Transaction mode: connection per transaction. Session mode: connection per session. Pool size: max real connections. Queue: wait list on saturation."
+          ]
+        },
+        {
+          "question_type": "mcq",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "A Node.js API has 200 instances, each configured with a local connection pool of 20 PostgreSQL connections — 4,000 total connections. PostgreSQL max_connections is 500, connections above that are rejected. The DB CPU is only at 30% but services get 'too many connections' errors during traffic spikes. What's the most effective fix?",
+            "options": [
+              {
+                "id": "a",
+                "text": "Increase PostgreSQL max_connections to 5,000 to match the application pool size."
+              },
+              {
+                "id": "b",
+                "text": "Reduce each API instance's pool size from 20 to 2 connections."
+              },
+              {
+                "id": "c",
+                "text": "Deploy PgBouncer in transaction-mode pooling in front of PostgreSQL, letting all API instances share a smaller set of DB connections."
+              },
+              {
+                "id": "d",
+                "text": "Use a read replica to offload connections — route half the API instances to the replica."
+              }
+            ],
+            "correctId": "c",
+            "explanation": "PgBouncer in transaction-mode pooling multiplexes many application connections onto a few actual DB connections. 200 API instances × 20 connections = 4,000 client connections to PgBouncer, which maintains only ~100-200 real DB connections — well within the 500 limit. PostgreSQL itself spends ~5-10MB RAM per connection; raising max_connections to 5,000 (option A) would require 25-50GB of RAM just for connection overhead and degrades performance. Reducing pool size per instance (option B) reduces throughput per instance and may cause request queuing. Read replicas (option D) split connections but don't address the root pooling problem and introduce read-lag complexity."
+          },
+          "hints": [
+            "The DB CPU is at 30% — the bottleneck isn't compute, it's connection count. Raising max_connections just shifts the memory bottleneck.",
+            "The problem is 200 instances × 20 pool size = 4,000 connections. You need something between the app and DB that multiplexes those connections.",
+            "PgBouncer transaction-mode pooling: all 4,000 app-side connections share ~100-200 actual DB connections — eliminates the 'too many connections' error."
           ]
         }
       ]
