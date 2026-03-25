@@ -15,7 +15,7 @@ export async function PATCH(
   const { questionsCorrect, xpEarned } = await request.json()
   const totalXp = xpEarned + SESSION_COMPLETION_BONUS
 
-  await supabase
+  const { error: sessionError } = await supabase
     .from('sessions')
     .update({
       questions_correct: questionsCorrect,
@@ -24,6 +24,8 @@ export async function PATCH(
     })
     .eq('id', id)
     .eq('user_id', user.id)
+
+  if (sessionError) return NextResponse.json({ error: sessionError.message }, { status: 500 })
 
   // Update user XP, level, streak
   const { data: userData } = await supabase

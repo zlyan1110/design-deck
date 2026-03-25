@@ -43,9 +43,7 @@ export default function Matching({ question, onDone }: Props) {
   function isCorrectPair(leftId: string): boolean {
     const matchedRightId = pairs[leftId]
     if (!matchedRightId) return false
-    const left = content.pairs.find(p => p.id === leftId)
-    const right = content.pairs.find(p => p.id === matchedRightId)
-    return left?.right === right?.right
+    return leftId === matchedRightId
   }
 
   const allCorrect = checked && content.pairs.every(p => isCorrectPair(p.id))

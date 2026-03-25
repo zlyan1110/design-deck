@@ -72,15 +72,20 @@ export async function POST(request: Request) {
     .single()
 
   // 5. Call Claude to generate updated profile
-  const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! })
+  const apiKey = process.env.ANTHROPIC_API_KEY
+  let updatedProfile = currentProfile
 
-  const message = await anthropic.messages.create({
-    model: 'claude-sonnet-4-20250514',
-    max_tokens: 1024,
-    messages: [
-      {
-        role: 'user',
-        content: `You are updating a learner profile for a system design interview prep app called DesignDeck.
+  if (apiKey) {
+    try {
+      const anthropic = new Anthropic({ apiKey })
+
+      const message = await anthropic.messages.create({
+        model: 'claude-sonnet-4-20250514',
+        max_tokens: 1024,
+        messages: [
+          {
+            role: 'user',
+            content: `You are updating a learner profile for a system design interview prep app called DesignDeck.
 
 ## Current Profile
 ${currentProfile || '(No profile yet — this is the user\'s first session.)'}
@@ -104,11 +109,15 @@ Write an updated learner profile in markdown (max 300 words). The profile should
 6. If this is the first session, build the profile from scratch based on available data
 
 Output ONLY the updated markdown profile, no preamble or explanation.`,
-      },
-    ],
-  })
+          },
+        ],
+      })
 
-  const updatedProfile = message.content[0].type === 'text' ? message.content[0].text : ''
+      updatedProfile = message.content[0]?.type === 'text' ? message.content[0].text : currentProfile
+    } catch (err) {
+      console.error('Claude API failed, keeping current profile:', err)
+    }
+  }
 
   // 6. Also recompute radar_scores while we're here
   const { data: progress } = await supabase

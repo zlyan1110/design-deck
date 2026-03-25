@@ -87,6 +87,7 @@ export default function SettingsClient({
   const [target, setTarget] = useState<DailyTarget>(dailyTarget as DailyTarget)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
+  const [saveError, setSaveError] = useState(false)
 
   const isInterviewPrep = goal === 'interview_prep'
 
@@ -109,21 +110,29 @@ export default function SettingsClient({
   async function handleSave() {
     setSaving(true)
     setSaved(false)
-    const res = await fetch('/api/settings', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        display_name: name,
-        goal_type: goal,
-        self_assessed_level: isInterviewPrep ? null : selfLevel,
-        interview_target_level: isInterviewPrep ? interviewLevel : null,
-        daily_target: target,
-      }),
-    })
-    setSaving(false)
-    if (res.ok) {
-      setSaved(true)
-      setTimeout(() => router.push('/profile'), 600)
+    setSaveError(false)
+    try {
+      const res = await fetch('/api/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          display_name: name,
+          goal_type: goal,
+          self_assessed_level: isInterviewPrep ? null : selfLevel,
+          interview_target_level: isInterviewPrep ? interviewLevel : null,
+          daily_target: target,
+        }),
+      })
+      setSaving(false)
+      if (res.ok) {
+        setSaved(true)
+        setTimeout(() => router.push('/profile'), 600)
+      } else {
+        setSaveError(true)
+      }
+    } catch {
+      setSaving(false)
+      setSaveError(true)
     }
   }
 
@@ -228,7 +237,7 @@ export default function SettingsClient({
                 : 'bg-[#F0F0F0] text-[#CFCFCF]'
             }`}
           >
-            {saving ? 'Saving...' : saved ? 'Saved!' : 'Save Changes'}
+            {saving ? 'Saving...' : saved ? 'Saved!' : saveError ? 'Save failed — tap to retry' : 'Save Changes'}
           </motion.button>
         </div>
       </div>

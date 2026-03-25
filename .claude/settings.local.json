@@ -11,7 +11,8 @@
       "Bash(grep -rn \"case ''mcq''\" /Users/zlyan/Desktop/design-deck --include=\"*.ts\" --include=\"*.tsx\")",
       "Bash(find /Users/zlyan/Desktop/design-deck -type f -name *.env* -o -name *secret* -o -name *key* -o -name *token*)",
       "Bash(npx next:*)",
-      "Bash(node:*)"
+      "Bash(node:*)",
+      "Bash(cat \"/Users/zlyan/Desktop/design-deck/app/\\(app\\)/session/page.tsx\")"
     ]
   }
 }

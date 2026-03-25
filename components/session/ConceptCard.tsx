@@ -93,16 +93,14 @@ export default function ConceptCard({ question, onDone }: Props) {
                 <span className="text-xs font-extrabold text-[#49C0F8] bg-[#E8F7FF] px-2.5 py-1 rounded-full uppercase tracking-wider">
                   Concept
                 </span>
-                {choice === 'got_it' && (
-                  <motion.span
-                    initial={{ scale: 0 }}
-                    animate={{ scale: 1 }}
-                    transition={{ type: 'spring', stiffness: 400, damping: 15 }}
-                    className="text-xs font-extrabold text-[#58CC02] bg-[#F0FAE8] px-2.5 py-1 rounded-full"
-                  >
-                    +30 XP ⭐
-                  </motion.span>
-                )}
+                <motion.span
+                  initial={{ scale: 0 }}
+                  animate={{ scale: 1 }}
+                  transition={{ type: 'spring', stiffness: 400, damping: 15 }}
+                  className="text-xs font-extrabold text-[#58CC02] bg-[#F0FAE8] px-2.5 py-1 rounded-full"
+                >
+                  +30 XP ⭐
+                </motion.span>
                 {/* Archie feedback */}
                 <span className="text-xs font-bold text-[#777777] ml-auto">
                   {choice === 'got_it' ? '🦉 Nailed it!' : '🦉 Now you know!'}

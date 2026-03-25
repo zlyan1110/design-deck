@@ -21,7 +21,7 @@ export async function POST(request: Request) {
 
   const xpEarned = calcQuestionXP(questionType, isCorrect, hintsUsed)
 
-  await supabase.from('session_answers').insert({
+  const { error } = await supabase.from('session_answers').insert({
     session_id: sessionId,
     question_id: questionId,
     question_order: questionOrder,
@@ -29,6 +29,8 @@ export async function POST(request: Request) {
     hints_used: hintsUsed,
     time_spent_ms: timeSpentMs,
   })
+
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
   return NextResponse.json({ xpEarned })
 }
