@@ -41,7 +41,7 @@ export default function LoginPage() {
               className="bg-white rounded-2xl px-4 py-2 text-sm font-bold text-[#3C3C3C]"
               style={{ boxShadow: '0 2px 12px rgba(0,0,0,0.08)' }}
             >
-              Hey! I'm Archie. Ready to level up? 👋
+              Hey! I&apos;m Archie. Ready to level up? 👋
             </div>
             <div className="absolute -top-2 left-1/2 -translate-x-1/2 w-0 h-0"
               style={{ borderLeft: '8px solid transparent', borderRight: '8px solid transparent', borderBottom: '8px solid white' }}

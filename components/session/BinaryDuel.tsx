@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Question, DuelContent } from '@/lib/types'
+import { haptic } from '@/lib/haptics'
 
 interface Props {
   question: Question
@@ -18,6 +19,7 @@ export default function BinaryDuel({ question, onDone }: Props) {
 
   function handlePick(choice: 'A' | 'B') {
     if (chosen) return
+    haptic(choice === content.correct ? 'correct' : 'wrong')
     setChosen(choice)
   }
 

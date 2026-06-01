@@ -132,7 +132,7 @@
                 "correctPos": 4
               }
             ],
-            "explanation": "The app always checks the cache first before touching the database. On a miss, it queries the DB, then populates the cache so future requests are served from memory. Writing to the cache before returning avoids a race condition where two concurrent callers both miss and both query the DB."
+            "explanation": "The app always checks the cache first before touching the database. On a miss, it queries the DB, then populates the cache so future requests are served from memory. Populating the cache on a miss means subsequent requests for the same key are served from memory. (Cache-aside alone does NOT stop concurrent callers from all missing and querying the DB at once — see Cache Stampede for that.)"
           },
           "hints": [
             "Think about which step must come before hitting the database",
@@ -1119,7 +1119,7 @@
           "question_type": "duel",
           "level_tag": "senior",
           "content": {
-            "scenario": "A financial dashboard caches per-user account summaries with a 5-minute TTL. Showing stale balances is not acceptable — users must always see their latest balance. The service has 10,000 active users.",
+            "scenario": "A financial dashboard caches a hot, expensive-to-compute account-summary key with a 5-minute TTL. The key is read constantly, so you need to minimize the stale window while preventing a cache stampede on this hot key. The service has 10,000 active users.",
             "optionA": {
               "name": "Probabilistic Early Expiry",
               "icon": "🎲",
@@ -1131,12 +1131,12 @@
               "desc": "Serve expired value while refreshing async"
             },
             "correct": "A",
-            "explanation": "Stale-while-revalidate violates the requirement: it explicitly serves expired (stale) data while refreshing, which means users see old balances for a brief window. Probabilistic early expiry (XFetch algorithm) triggers cache refresh slightly before the TTL expires by probabilistically deciding to refresh when 'current_time + beta * ln(random)' exceeds the expiry time. This refreshes the cache before it expires so users always get fresh data — no stale-serve window."
+            "explanation": "Both approaches are TTL-based caches, so neither is truly always-fresh — between refreshes the cached value is inherently somewhat stale. The difference is the worst-case stale window. Stale-while-revalidate is reactive: it waits until the key has expired, then deterministically serves at least one post-expiry stale read while a background refresh runs. Probabilistic early expiry (XFetch algorithm) is proactive: it probabilistically triggers a recompute slightly before the TTL expires (refreshing when 'current_time + beta * ln(random)' exceeds the expiry time), so the value is typically refreshed before anyone reads an expired entry. This narrows the worst-case stale window compared to SWR while still smoothing the stampede on the hot key."
           },
           "hints": [
-            "Stale-while-revalidate by definition serves stale data briefly — can you use that for financial balances?",
-            "Is there a way to prevent the expiry from happening in the first place by refreshing proactively?",
-            "Probabilistic early expiry refreshes the cache before it actually expires, preventing any stale-serve window. Perfect when freshness is required."
+            "Stale-while-revalidate is reactive — it waits for expiry, then serves at least one stale read. How does that compare on worst-case staleness?",
+            "Is there a way to refresh proactively, before the key actually expires, to narrow the stale window?",
+            "Probabilistic early expiry refreshes the cache slightly before it expires, so the worst-case stale window is narrower than SWR while still smoothing the stampede."
           ]
         },
         {

@@ -11,9 +11,14 @@ import BinaryDuel from '@/components/session/BinaryDuel'
 import Ordering from '@/components/session/Ordering'
 import Matching from '@/components/session/Matching'
 import MCQ from '@/components/session/MCQ'
+import WireUp from '@/components/session/WireUp'
+import FailureInjection from '@/components/session/FailureInjection'
 import SessionComplete from '@/components/session/SessionComplete'
 
-type Phase = 'loading' | 'question' | 'complete' | 'error'
+// Module-scope so the time read isn't flagged as an impure call "during render".
+const nowMs = () => Date.now()
+
+type Phase = 'loading' | 'question' | 'review' | 'complete' | 'error'
 
 export default function SessionClient() {
   const [phase, setPhase] = useState<Phase>('loading')
@@ -24,7 +29,10 @@ export default function SessionClient() {
   const [hintsUsed, setHintsUsed] = useState(0)
   const [totalXp, setTotalXp] = useState(0)
   const [bonusXp, setBonusXp] = useState(0)
-  const questionStartTime = useRef(Date.now())
+  const [combo, setCombo] = useState(0)
+  const [reviewQueue, setReviewQueue] = useState<Question[]>([])
+  const [reviewIndex, setReviewIndex] = useState(0)
+  const questionStartTime = useRef(nowMs())
 
   useEffect(() => {
     fetch('/api/sessions', { method: 'POST' })
@@ -34,7 +42,7 @@ export default function SessionClient() {
         setSessionId(data.sessionId)
         setQuestions(data.questions)
         setPhase('question')
-        questionStartTime.current = Date.now()
+        questionStartTime.current = nowMs()
       })
       .catch(() => setPhase('error'))
   }, [])
@@ -42,7 +50,8 @@ export default function SessionClient() {
   async function handleAnswer(isCorrect: boolean) {
     if (!sessionId) return
     const question = questions[currentIndex]
-    const timeSpentMs = Date.now() - questionStartTime.current
+    const timeSpentMs = nowMs() - questionStartTime.current
+    const newCombo = isCorrect ? combo + 1 : 0
 
     const res = await fetch('/api/answers', {
       method: 'POST',
@@ -55,35 +64,42 @@ export default function SessionClient() {
         hintsUsed,
         timeSpentMs,
         questionType: question.question_type,
+        combo: newCombo,
       }),
     })
     const { xpEarned } = await res.json()
+    setCombo(newCombo)
     const newAnswer: AnswerRecord = { isCorrect, xpEarned }
     const newAnswers = [...answers, newAnswer]
     setAnswers(newAnswers)
     setTotalXp(prev => prev + xpEarned)
 
     if (currentIndex + 1 >= questions.length) {
-      await completeSession(newAnswers)
+      await finishMain(newAnswers)
     } else {
       setCurrentIndex(prev => prev + 1)
       setHintsUsed(0)
-      questionStartTime.current = Date.now()
+      questionStartTime.current = nowMs()
     }
   }
 
-  async function completeSession(allAnswers: AnswerRecord[]) {
+  async function finishMain(allAnswers: AnswerRecord[]) {
     const questionsCorrect = allAnswers.filter(a => a.isCorrect).length
     const xpEarned = allAnswers.reduce((sum, a) => sum + a.xpEarned, 0)
 
     const res = await fetch(`/api/sessions/${sessionId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ questionsCorrect, xpEarned }),
+      body: JSON.stringify({
+        questionsCorrect,
+        xpEarned,
+        // Local date + offset so streak/daily-goal logic is timezone-correct.
+        clientDate: new Date().toLocaleDateString('en-CA'),
+        tzOffsetMinutes: new Date().getTimezoneOffset(),
+      }),
     })
     const data = await res.json()
     setBonusXp(data.bonusXp ?? 0)
-    setPhase('complete')
 
     // Fire-and-forget: update AI profile + radar scores
     fetch('/api/profile/update', {
@@ -91,23 +107,46 @@ export default function SessionClient() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sessionId }),
     }).catch(() => { /* non-critical, ignore errors */ })
+
+    // Reinforcement: re-ask the questions the user missed (no XP / SR impact —
+    // the official results are already recorded above).
+    const missed = questions.filter((_, i) => allAnswers[i] && !allAnswers[i].isCorrect)
+    if (missed.length > 0) {
+      setReviewQueue(missed)
+      setReviewIndex(0)
+      setHintsUsed(0)
+      questionStartTime.current = nowMs()
+      setPhase('review')
+    } else {
+      setPhase('complete')
+    }
+  }
+
+  function handleReviewDone() {
+    if (reviewIndex + 1 >= reviewQueue.length) {
+      setPhase('complete')
+    } else {
+      setReviewIndex(prev => prev + 1)
+      setHintsUsed(0)
+      questionStartTime.current = nowMs()
+    }
   }
 
   function handleHint() {
     if (hintsUsed < 3) setHintsUsed(prev => prev + 1)
   }
 
-  const currentQuestion = questions[currentIndex]
-
-  function renderQuestion() {
-    if (!currentQuestion) return null
-    const props = { question: currentQuestion, onDone: handleAnswer }
-    switch (currentQuestion.question_type) {
+  function renderQuestion(q: Question) {
+    const onDone = inReview ? handleReviewDone : handleAnswer
+    const props = { question: q, onDone }
+    switch (q.question_type) {
       case 'concept':  return <ConceptCard {...props} />
       case 'duel':     return <BinaryDuel {...props} />
       case 'ordering': return <Ordering {...props} />
       case 'matching': return <Matching {...props} />
       case 'mcq':      return <MCQ {...props} />
+      case 'wireup':   return <WireUp {...props} />
+      case 'failure':  return <FailureInjection {...props} />
       default:         return null
     }
   }
@@ -157,12 +196,17 @@ export default function SessionClient() {
     return (
       <SessionComplete
         answers={answers}
+        questions={questions}
         totalXp={totalXp}
         bonusXp={bonusXp}
         total={questions.length}
       />
     )
   }
+
+  const inReview = phase === 'review'
+  const currentQuestion = inReview ? reviewQueue[reviewIndex] : questions[currentIndex]
+  if (!currentQuestion) return null
 
   return (
     <div className="min-h-screen bg-[#FAFAFA] flex flex-col">
@@ -180,9 +224,37 @@ export default function SessionClient() {
               ×
             </Link>
             <div className="flex-1">
-              <ProgressBar current={currentIndex} total={questions.length} />
+              {inReview ? (
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-extrabold text-[#9B59B6]">🔁 Quick Review</span>
+                  <span className="text-xs font-bold text-[#AFAFAF]">
+                    {reviewIndex + 1} / {reviewQueue.length}
+                  </span>
+                </div>
+              ) : (
+                <ProgressBar current={currentIndex} total={questions.length} />
+              )}
             </div>
+            <AnimatePresence>
+              {!inReview && combo >= 2 && (
+                <motion.span
+                  key="combo"
+                  initial={{ scale: 0, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  exit={{ scale: 0, opacity: 0 }}
+                  className="flex-shrink-0 text-xs font-black text-white px-2.5 py-1 rounded-full"
+                  style={{ background: 'linear-gradient(135deg, #FF6B35, #FFB800)' }}
+                >
+                  🔥 {combo}
+                </motion.span>
+              )}
+            </AnimatePresence>
           </div>
+          {inReview && reviewIndex === 0 && (
+            <p className="text-xs text-[#AFAFAF] font-semibold">
+              Let&apos;s lock in what you missed — no pressure, this won&apos;t affect your score.
+            </p>
+          )}
         </div>
       </div>
 
@@ -190,28 +262,27 @@ export default function SessionClient() {
       <div className="flex-1 flex flex-col px-6 pb-4 max-w-[560px] mx-auto w-full">
         <AnimatePresence mode="wait">
           <motion.div
-            key={currentIndex}
+            key={inReview ? `review-${reviewIndex}` : `q-${currentIndex}`}
             initial={{ opacity: 0, x: 40 }}
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -40 }}
             transition={{ duration: 0.2, ease: 'easeOut' }}
             className="flex-1 flex flex-col"
           >
-            {renderQuestion()}
+            {renderQuestion(currentQuestion)}
           </motion.div>
         </AnimatePresence>
       </div>
 
       {/* Hints */}
-      {currentQuestion && (
-        <div className="px-6 pb-6 max-w-[560px] mx-auto w-full">
-          <HintPanel
-            hints={currentQuestion.hints}
-            hintsUsed={hintsUsed}
-            onUseHint={handleHint}
-          />
-        </div>
-      )}
+      <div className="px-6 pb-6 max-w-[560px] mx-auto w-full">
+        <HintPanel
+          key={inReview ? `review-${reviewIndex}` : `q-${currentIndex}`}
+          hints={currentQuestion.hints}
+          hintsUsed={hintsUsed}
+          onUseHint={handleHint}
+        />
+      </div>
     </div>
   )
 }

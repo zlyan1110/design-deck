@@ -1,17 +1,7 @@
 'use client'
 
 import { motion } from 'framer-motion'
-
-const DOMAINS = [
-  { key: 'caching',     label: 'Caching' },
-  { key: 'databases',   label: 'Databases' },
-  { key: 'networking',  label: 'Networking' },
-  { key: 'messaging',   label: 'Messaging' },
-  { key: 'scalability', label: 'Scalability' },
-  { key: 'classics',    label: 'Classics' },
-  { key: 'distributed', label: 'Distributed' },
-  { key: 'cloud',       label: 'Cloud' },
-]
+import { DOMAINS } from '@/lib/constants'
 
 const SIZE = 300
 const CENTER = SIZE / 2
@@ -36,7 +26,7 @@ interface Props {
 }
 
 export default function RadarChart({ scores }: Props) {
-  const values = DOMAINS.map(d => scores[d.key] ?? 0)
+  const values = DOMAINS.map(d => scores[d.slug] ?? 0)
   const hasData = values.some(v => v > 0)
   const n = DOMAINS.length
 
@@ -103,7 +93,7 @@ export default function RadarChart({ scores }: Props) {
         const anchor = x < CENTER - 4 ? 'end' : x > CENTER + 4 ? 'start' : 'middle'
         return (
           <text
-            key={d.key}
+            key={d.slug}
             x={x}
             y={y + 4}
             textAnchor={anchor}

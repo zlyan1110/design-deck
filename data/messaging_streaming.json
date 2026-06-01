@@ -107,12 +107,12 @@
               "desc": "Ops team restarts Broker 2 to restore partitions"
             },
             "correct": "A",
-            "explanation": "Kafka's controller automatically detects broker failure within ~30 seconds (zookeeper.session.timeout.ms) and elects new partition leaders from the In-Sync Replica (ISR) set on the surviving brokers. Consumers briefly pause during rebalancing but resume within the 60-second SLA. With replication factor 2, every partition has one replica on a surviving broker. Manual restart takes minutes to hours, violating the SLA. The ISR mechanism is exactly why Kafka requires replication factor ≥ 2 for production — single-replica topics have no failover path."
+            "explanation": "Kafka's controller detects broker failure via missed heartbeats (the broker session timeout in KRaft mode, or the ZooKeeper session timeout in legacy clusters) and elects new partition leaders from the In-Sync Replica (ISR) set on the surviving brokers. With replication factor ≥ 2, failover is automatic and typically completes in seconds to tens of seconds, depending on partition count, leader election time, and client metadata refresh — consumers briefly pause during rebalancing but generally resume within the 60-second SLA. A manual restart takes minutes, so automatic ISR failover is the only option that can plausibly meet a 60-second SLA. The ISR mechanism is exactly why Kafka requires replication factor ≥ 2 for production — single-replica topics have no failover path."
           },
           "hints": [
             "Kafka replication factor 2 means each partition has one leader and one follower. When a broker fails, what happens to the partitions whose leader was on that broker?",
             "Kafka's controller monitors broker health and maintains a list of In-Sync Replicas (ISRs) — replicas fully caught up with the leader. Which ISR becomes the new leader?",
-            "Kafka automatically elects new partition leaders from ISRs within ~30 seconds, triggering a consumer group rebalance. With replication factor 2, all partitions remain available on the surviving brokers."
+            "Kafka automatically elects new partition leaders from ISRs after the failed broker's session times out, triggering a consumer group rebalance. With replication factor 2, all partitions remain available on the surviving brokers."
           ]
         },
         {
@@ -340,12 +340,12 @@
               "desc": "Slow subscription degrades the shared topic"
             },
             "correct": "A",
-            "explanation": "In Google Cloud Pub/Sub, each subscription maintains an independent message queue — Subscription 7's 1.6B message backlog has zero impact on Subscriptions 1-6 or on the publisher's 500K events/sec throughput. The broker persists messages per-subscription independently. The real concern is operational cost: at 1.6TB of unacknowledged messages, Pub/Sub storage billing applies (~$0.04/GB/month = ~$64/month for this backlog). More critically, if the topic's message retention window expires (default 7 days in GCP), unacknowledged messages older than 7 days are deleted — causing permanent data loss for Subscription 7. The alert should trigger consumer capacity scaling, not concern about other subscriptions."
+            "explanation": "In Google Cloud Pub/Sub, each subscription maintains an independent message queue — Subscription 7's 1.6B message backlog has zero impact on Subscriptions 1-6 or on the publisher's 500K events/sec throughput. The broker persists messages per-subscription independently. The real concern is operational cost: a multi-TB unacknowledged backlog incurs non-trivial cost — Pub/Sub pricing is throughput-dominated (~$40/TiB delivered), not a flat per-GB-month storage rate. More critically, once the subscription's message retention window elapses (messageRetentionDuration, default 7 days, configurable up to 31 days), unacknowledged messages older than that window are deleted — causing permanent data loss for Subscription 7. The alert should trigger consumer capacity scaling, not concern about other subscriptions."
           },
           "hints": [
             "Think about what 'subscription' means structurally: does one subscription's queue depth affect another subscription's queue?",
             "In a well-designed Pub/Sub system, subscriptions are isolated by design. What IS actually affected by a 1.6TB growing backlog?",
-            "Subscriptions are independent — other consumers are unaffected. But 1.6TB of unacknowledged messages incurs storage cost, and messages older than the retention window (7 days) are deleted — causing data loss for Subscription 7."
+            "Subscriptions are independent — other consumers are unaffected. But a multi-TB unacknowledged backlog incurs non-trivial cost, and messages older than the subscription's retention window (messageRetentionDuration, default 7 days) are deleted — causing data loss for Subscription 7."
           ]
         }
       ]

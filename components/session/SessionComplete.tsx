@@ -3,20 +3,66 @@
 import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { useRouter } from 'next/navigation'
-import { AnswerRecord } from '@/lib/types'
+import {
+  AnswerRecord, Question,
+  ConceptContent, DuelContent, MCQContent, OrderingContent, MatchingContent,
+  WireupContent, FailureContent,
+} from '@/lib/types'
 
 interface Props {
   answers: AnswerRecord[]
+  questions: Question[]
   totalXp: number
   bonusXp: number
   total: number
 }
 
+function clip(s: string, n = 72): string {
+  return s.length > n ? `${s.slice(0, n).trimEnd()}…` : s
+}
+
+/** Title + takeaway for a missed-question recap row. */
+function recapOf(q: Question): { title: string; body: string } {
+  switch (q.question_type) {
+    case 'concept': {
+      const c = q.content as ConceptContent
+      return { title: c.back.term, body: c.back.definition }
+    }
+    case 'duel': {
+      const c = q.content as DuelContent
+      const correct = c.correct === 'A' ? c.optionA.name : c.optionB.name
+      return { title: `✅ ${correct}`, body: c.explanation }
+    }
+    case 'mcq': {
+      const c = q.content as MCQContent
+      return { title: clip(c.scenario), body: c.explanation }
+    }
+    case 'ordering': {
+      const c = q.content as OrderingContent
+      return { title: clip(c.scenario), body: c.explanation }
+    }
+    case 'matching': {
+      const c = q.content as MatchingContent
+      return { title: clip(c.scenario), body: c.explanation }
+    }
+    case 'wireup': {
+      const c = q.content as WireupContent
+      return { title: clip(c.scenario), body: c.explanation }
+    }
+    case 'failure': {
+      const c = q.content as FailureContent
+      return { title: clip(c.scenario), body: c.explanation }
+    }
+    default:
+      return { title: '', body: '' }
+  }
+}
+
 const CONFETTI_COLORS = ['#FF6B35', '#FFB800', '#58CC02', '#49C0F8', '#E8453C', '#9B59B6']
 
-function Confetti() {
+function Confetti({ count = 20 }: { count?: number }) {
   const [pieces] = useState(() =>
-    Array.from({ length: 20 }, (_, i) => ({
+    Array.from({ length: count }, (_, i) => ({
       id: i,
       x: 10 + Math.random() * 80,
       color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
@@ -47,11 +93,13 @@ function Confetti() {
   )
 }
 
-export default function SessionComplete({ answers, totalXp, bonusXp, total }: Props) {
+export default function SessionComplete({ answers, questions, totalXp, bonusXp, total }: Props) {
   const router = useRouter()
   const correct = answers.filter(a => a.isCorrect).length
   const accuracy = Math.round((correct / total) * 100)
   const grandTotal = totalXp + bonusXp
+  const isPerfect = total > 0 && correct === total
+  const missed = questions.filter((_, i) => answers[i] && !answers[i].isCorrect)
   const [showBreakdown, setShowBreakdown] = useState(false)
 
   useEffect(() => {
@@ -68,7 +116,7 @@ export default function SessionComplete({ answers, totalXp, bonusXp, total }: Pr
 
   return (
     <div className="min-h-screen bg-[#FAFAFA] flex flex-col items-center justify-center px-4 relative overflow-hidden">
-      <Confetti />
+      <Confetti count={isPerfect ? 70 : 20} />
 
       <motion.div
         initial={{ scale: 0.85, opacity: 0 }}
@@ -79,21 +127,36 @@ export default function SessionComplete({ answers, totalXp, bonusXp, total }: Pr
         {/* Archie celebration */}
         <div className="text-center mb-6">
           <motion.div
-            animate={{ y: [0, -10, 0] }}
-            transition={{ repeat: 3, duration: 0.5, ease: 'easeInOut' }}
+            animate={isPerfect ? { y: [0, -14, 0], rotate: [0, -8, 8, 0] } : { y: [0, -10, 0] }}
+            transition={{ repeat: isPerfect ? 4 : 3, duration: 0.5, ease: 'easeInOut' }}
             className="text-7xl inline-block"
           >
-            🦉
+            {isPerfect ? '🏆' : '🦉'}
           </motion.div>
+          {isPerfect && (
+            <motion.div
+              initial={{ scale: 0, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ type: 'spring', delay: 0.15, stiffness: 400, damping: 14 }}
+              className="mx-auto mt-3 inline-block px-4 py-1.5 rounded-full text-sm font-black text-white tracking-widest"
+              style={{ background: 'linear-gradient(135deg, #FFB800, #FF6B35)', boxShadow: '0 4px 16px rgba(255,184,0,0.4)' }}
+            >
+              ⭐ PERFECT RUN {correct}/{total}
+            </motion.div>
+          )}
           <motion.div
             initial={{ opacity: 0, scale: 0.8 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ delay: 0.3 }}
             className="mt-2"
           >
-            <h2 className="text-3xl font-black text-[#3C3C3C]">Session Complete!</h2>
+            <h2 className="text-3xl font-black text-[#3C3C3C]">
+              {isPerfect ? 'Flawless Session!' : 'Session Complete!'}
+            </h2>
             <p className="text-[#777777] font-bold mt-1">
-              {accuracy >= 80 ? 'Incredible work! 🔥' : accuracy >= 60 ? 'Great job! Keep it up!' : 'Nice effort! Practice makes perfect.'}
+              {isPerfect
+                ? `Every single one — all ${total} correct! 🔥`
+                : accuracy >= 80 ? 'Incredible work! 🔥' : accuracy >= 60 ? 'Great job! Keep it up!' : 'Nice effort! Practice makes perfect.'}
             </p>
           </motion.div>
         </div>
@@ -159,6 +222,30 @@ export default function SessionComplete({ answers, totalXp, bonusXp, total }: Pr
                 <span className="text-xs font-extrabold text-[#FFB800] w-14 text-right">+{a.xpEarned} XP</span>
               </div>
             ))}
+          </motion.div>
+        )}
+
+        {/* Review your mistakes */}
+        {showBreakdown && missed.length > 0 && (
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.15 }}
+            className="bg-white rounded-3xl p-4 mb-5 space-y-3"
+            style={{ boxShadow: '0 2px 16px rgba(0,0,0,0.06)' }}
+          >
+            <p className="text-xs font-extrabold text-[#E8453C] uppercase tracking-widest">
+              📌 Review your {missed.length === 1 ? 'miss' : `${missed.length} misses`}
+            </p>
+            {missed.map((q, i) => {
+              const { title, body } = recapOf(q)
+              return (
+                <div key={i} className="border-l-2 border-[#FFD9D5] pl-3">
+                  <p className="text-sm font-extrabold text-[#3C3C3C] leading-snug">{title}</p>
+                  <p className="text-xs text-[#777777] font-semibold leading-relaxed mt-0.5">{body}</p>
+                </div>
+              )
+            })}
           </motion.div>
         )}
 

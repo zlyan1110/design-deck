@@ -53,6 +53,58 @@
           ]
         },
         {
+          "question_type": "wireup",
+          "level_tag": "mid",
+          "content": {
+            "scenario": "Wire up the request flow for a URL shortener. The API server is the only entry point: it checks the cache first, falls back to the key-value store, and calls the ID generator when minting a new short code.",
+            "nodes": [
+              {"id": "client", "label": "Client", "icon": "👤", "x": 18, "y": 18},
+              {"id": "api", "label": "API Server", "icon": "⚙️", "x": 50, "y": 18},
+              {"id": "cache", "label": "Redis Cache", "icon": "⚡", "x": 82, "y": 18},
+              {"id": "idgen", "label": "ID Generator", "icon": "🔢", "x": 22, "y": 72},
+              {"id": "db", "label": "Key-Value DB", "icon": "🗄️", "x": 66, "y": 80}
+            ],
+            "edges": [
+              {"from": "client", "to": "api"},
+              {"from": "api", "to": "cache"},
+              {"from": "api", "to": "idgen"},
+              {"from": "api", "to": "db"}
+            ],
+            "explanation": "The client only talks to the API server — the single entry point. On a read the API checks Redis first (api→cache) and falls back to the key-value store on a miss (api→db). On a write it asks the ID generator for a unique short code (api→idgen) before persisting to the DB. The cache and ID generator never talk to the client or each other; all coordination flows through the API tier."
+          },
+          "hints": [
+            "Everything external enters through one component — the client shouldn't reach storage directly.",
+            "The API server is the hub: it owns the cache lookup, the DB fallback, and the call to mint a new ID.",
+            "Correct edges: client→API, API→Cache, API→ID Generator, API→DB."
+          ]
+        },
+        {
+          "question_type": "failure",
+          "level_tag": "senior",
+          "content": {
+            "scenario": "This URL shortener serves 10B redirects/month. Redis caches hot short→long mappings at a 95% hit rate. The Redis cache tier suddenly goes completely down. Tap every backend component whose load or behavior changes.",
+            "nodes": [
+              {"id": "client", "label": "Client", "icon": "👤", "x": 18, "y": 20},
+              {"id": "api", "label": "Redirect API", "icon": "⚙️", "x": 50, "y": 20},
+              {"id": "cache", "label": "Redis Cache", "icon": "⚡", "x": 82, "y": 20},
+              {"id": "db", "label": "Key-Value DB", "icon": "🗄️", "x": 50, "y": 80}
+            ],
+            "edges": [
+              {"from": "client", "to": "api"},
+              {"from": "api", "to": "cache"},
+              {"from": "api", "to": "db"}
+            ],
+            "failedNodeId": "cache",
+            "affectedNodeIds": ["api", "db"],
+            "explanation": "With Redis gone, the 95% of reads it used to absorb fall through to the key-value store — a ~20x read amplification that can overwhelm the DB (a thundering-herd / cache-stampede failure). The Redirect API is affected too: its tail latency spikes and it must weather the miss storm, ideally with request coalescing and load shedding. The client only sees slower redirects; the components whose load actually changes are the API and the DB."
+          },
+          "hints": [
+            "When the cache disappears, where do all those reads have to go instead?",
+            "A 95% hit rate means roughly 20x the read traffic suddenly lands somewhere downstream.",
+            "Affected: the Redirect API (miss storm, latency) and the Key-Value DB (read flood). The cache itself is the failed node, not part of the blast radius."
+          ]
+        },
+        {
           "question_type": "duel",
           "level_tag": "mid",
           "content": {

@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Question, ConceptContent } from '@/lib/types'
+import { haptic } from '@/lib/haptics'
 
 interface Props {
   question: Question
@@ -14,6 +15,7 @@ export default function ConceptCard({ question, onDone }: Props) {
   const [choice, setChoice] = useState<'got_it' | 'not_sure' | null>(null)
 
   function handleChoice(c: 'got_it' | 'not_sure') {
+    haptic('tap')
     setChoice(c)
   }
 
@@ -126,7 +128,7 @@ export default function ConceptCard({ question, onDone }: Props) {
 
             <motion.button
               whileTap={{ scale: 0.97 }}
-              onClick={() => onDone(true)}
+              onClick={() => onDone(choice === 'got_it')}
               className="mt-4 w-full text-white font-black text-base py-4 rounded-2xl"
               style={{
                 background: 'linear-gradient(135deg, #FF6B35, #FF8C5A)',

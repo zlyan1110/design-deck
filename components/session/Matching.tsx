@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Question, MatchingContent, MatchingPair } from '@/lib/types'
+import { haptic } from '@/lib/haptics'
 
 interface Props {
   question: Question
@@ -167,7 +168,7 @@ export default function Matching({ question, onDone }: Props) {
       {!checked && (
         <motion.button
           whileTap={{ scale: 0.97 }}
-          onClick={() => setChecked(true)}
+          onClick={() => { haptic(content.pairs.every(p => isCorrectPair(p.id)) ? 'correct' : 'wrong'); setChecked(true) }}
           disabled={!allPaired}
           className="w-full text-white font-extrabold py-4 rounded-2xl transition-all disabled:opacity-40"
           style={allPaired ? {

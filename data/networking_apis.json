@@ -93,7 +93,7 @@
               "desc": "Single flexible schema; frontend queries what it needs"
             },
             "correct": "B",
-            "explanation": "With 15 screen layouts changing weekly, REST's BFF pattern requires a new endpoint (or BFF update) every time frontend needs a different data shape — backend becomes a bottleneck for every UI iteration. GraphQL lets frontend teams self-serve new data shapes without touching the backend, as long as the schema fields exist. GitHub's engineering team reported that switching their internal tooling to GraphQL cut their backend API iteration time by 60%."
+            "explanation": "With 15 screen layouts changing weekly, REST's BFF pattern requires a new endpoint (or BFF update) every time frontend needs a different data shape — backend becomes a bottleneck for every UI iteration. GraphQL lets frontend teams self-serve new data shapes without touching the backend, as long as the schema fields exist. For example, GitHub ships a public GraphQL API (v4) precisely so clients can select exactly the fields they need across resources, evolving queries without waiting on new REST endpoints."
           },
           "hints": [
             "How many REST endpoints would you need for 15 different screen layouts that change weekly?",
@@ -222,7 +222,7 @@
         ],
         "real_world_examples": [
           "Google uses gRPC internally for all inter-service communication — it originated from their internal Stubby RPC framework",
-          "Netflix uses gRPC for its inter-microservice communication, reporting 75% reduction in CPU usage versus JSON/REST",
+          "Netflix uses gRPC for much of its inter-microservice communication, adopting Protobuf/HTTP-2 to cut serialization cost and payload size versus JSON/REST",
           "Cloudflare uses gRPC for its internal control plane, leveraging bidirectional streaming for real-time configuration updates"
         ],
         "related_topics": [
@@ -245,7 +245,7 @@
             "back": {
               "term": "gRPC with Protocol Buffers",
               "definition": "A high-performance RPC framework using binary Protocol Buffer serialization and HTTP/2 transport. Protobuf encodes data 5–10x more compactly than JSON, and HTTP/2 multiplexing handles concurrent calls on one connection.",
-              "example": "Netflix migrated inter-service calls from JSON/REST to gRPC and measured 75% CPU reduction — binary Protobuf serialization is orders of magnitude faster than JSON parsing at high call volumes.",
+              "example": "Netflix moved much of its internal service-to-service traffic from JSON/REST to gRPC — binary Protobuf parses far faster and produces 5-10x smaller payloads than JSON, meaningfully cutting CPU at high call volumes.",
               "tags": [
                 "grpc",
                 "protobuf",
@@ -430,7 +430,7 @@
         "real_world_examples": [
           "Slack uses WebSockets for real-time message delivery with a fallback to long polling for environments that block WebSocket upgrades",
           "Figma uses WebSockets for collaborative editing — every cursor move and edit is pushed to all collaborators instantly",
-          "Robinhood uses WebSockets to push real-time stock price updates to 10M+ concurrent connections"
+          "Robinhood uses WebSockets to push real-time stock price updates to large numbers of concurrent clients"
         ],
         "related_topics": [
           "gRPC",

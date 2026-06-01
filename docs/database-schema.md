@@ -81,7 +81,7 @@ All question types in a single table. `content` JSONB shape varies by `question_
 create table public.questions (
   id uuid primary key default gen_random_uuid(),
   topic_id uuid not null references public.topics(id) on delete cascade,
-  question_type text not null check (question_type in ('concept', 'duel', 'ordering', 'matching', 'mcq')),
+  question_type text not null check (question_type in ('concept', 'duel', 'ordering', 'matching', 'mcq', 'wireup', 'failure')),
   level_tag text not null default 'mid' check (level_tag in ('universal', 'mid', 'senior')),
   content jsonb not null, -- type-specific structure (see data/ JSONs for examples)
   hints jsonb not null default '[]', -- array of 3 hint strings
@@ -143,6 +143,35 @@ create table public.user_topic_progress (
   primary key (user_id, topic_id)
 );
 ```
+
+### user_plans
+
+Personalized training plans. The one active plan per user drives session question
+selection (see `lib/session-engine/select.ts` + `plan.ts`). Migration `006_user_plans.sql`.
+
+```sql
+create table public.user_plans (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.users(id) on delete cascade,
+  template text not null default 'balanced'
+    check (template in ('faang_sprint', 'breadth_explore', 'weak_spots', 'balanced', 'custom')),
+  target_company text,
+  target_role text,
+  target_level text check (target_level in ('junior', 'mid', 'senior', 'staff')),
+  interview_date date,
+  focus_domain_slugs text[] not null default '{}', -- weights selection toward these domains
+  weak_area_mode boolean not null default false,   -- heavily prioritize low-mastery topics
+  skip_mastered boolean not null default false,
+  mastered_threshold integer not null default 85 check (mastered_threshold between 50 and 100),
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+-- At most one active plan per user
+create unique index idx_user_plans_one_active on public.user_plans(user_id) where is_active = true;
+```
+
+RLS: owner-only (select/insert/update/delete where `auth.uid() = user_id`).
 
 ### weekly_reports
 

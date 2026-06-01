@@ -69,7 +69,7 @@ export default function HintPanel({ hints, hintsUsed, onUseHint }: Props) {
                   className="w-full text-sm font-extrabold text-[#49C0F8] py-2.5 rounded-xl bg-[#E8F7FF] transition-all active:scale-97"
                 >
                   {hintsUsed === 0 ? '💡 Use a hint' : `💡 Reveal hint ${hintsUsed + 1}`}
-                  {hintsUsed === 2 && <span className="text-[#E8453C] ml-1">(caps XP at 5)</span>}
+                  {hintsUsed === 2 && <span className="text-[#AFAFAF] ml-1">(reduces XP)</span>}
                 </button>
               )}
 

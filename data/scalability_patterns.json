@@ -800,7 +800,7 @@
           "question_type": "mcq",
           "level_tag": "mid",
           "content": {
-            "scenario": "Your image processing service consumes from a queue at 100 images/s max. An upstream upload service produces 500 images/s during peak hours. After 10 minutes, the queue has 240,000 unprocessed images and is growing. Which backpressure mechanism prevents unbounded queue growth?",
+            "scenario": "Your image processing service consumes from a queue at 100 images/s max. An upstream upload service produces 500 images/s during peak hours. After 10 minutes, the queue has 240,000 unprocessed images and is growing. Which mechanism propagates a backpressure signal UPSTREAM to the producer?",
             "options": [
               {
                 "id": "a",
@@ -808,7 +808,7 @@
               },
               {
                 "id": "b",
-                "text": "Cap the queue depth at 10,000 items; reject new uploads with HTTP 429 when the queue is full."
+                "text": "Cap the queue depth at 10,000 items; reject new uploads with HTTP 503 (with Retry-After) when the queue is full."
               },
               {
                 "id": "c",
@@ -820,12 +820,12 @@
               }
             ],
             "correctId": "b",
-            "explanation": "Capping queue depth and returning HTTP 429 to producers is the canonical backpressure mechanism: it propagates the capacity signal upstream, allowing the upload service to slow down (retry with exponential backoff, show users a 'try again' message). At 500 in/100 out, you'd need 5x the consumers to match throughput — but that assumes you can scale compute 5x instantly. A bounded queue with HTTP 429 is a more robust steady-state solution. Load shedding (option C) drops data permanently, which is unacceptable for paid user uploads. Adding a second overflow queue (option D) just defers the problem — the overflow queue will also grow unboundedly during sustained peak."
+            "explanation": "Capping queue depth and returning HTTP 503 (with Retry-After) to producers is the canonical backpressure mechanism: it propagates the capacity signal upstream, allowing the upload service to slow down (retry with exponential backoff, show users a 'try again' message). Scaling consumers from 1 to 5 (option A) adds throughput capacity but never signals the producer to slow down — it is a capacity fix, not a backpressure mechanism, and it assumes you can scale compute 5x instantly. A bounded queue with HTTP 503 is the only option here that pushes the slowdown signal upstream. Load shedding (option C) drops data permanently, which is unacceptable for paid user uploads. Adding a second overflow queue (option D) just defers the problem — the overflow queue will also grow unboundedly during sustained peak."
           },
           "hints": [
             "Backpressure means signaling the producer to slow down when the consumer can't keep up. Which option propagates that signal upstream?",
-            "HTTP 429 (Too Many Requests) tells the upload service to back off. This is the backpressure signal. What happens to the queue when producers slow down?",
-            "Bounded queue + HTTP 429: when queue hits 10,000, reject new items. Producers see 429 and apply exponential backoff — queue stabilizes."
+            "HTTP 503 (with Retry-After) tells the upload service to back off. This is the backpressure signal. What happens to the queue when producers slow down?",
+            "Bounded queue + HTTP 503 (with Retry-After): when queue hits 10,000, reject new items. Producers see 503 and apply exponential backoff — queue stabilizes."
           ]
         }
       ]
