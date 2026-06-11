@@ -1,8 +1,10 @@
 import { SupabaseClient } from '@supabase/supabase-js'
 import { Question, LevelTag } from '@/lib/types'
+import {
+  getActivePlan, allowedLevelsFor, scoreTopic, weightedSample, TopicMeta,
+} from './plan'
 
 const SESSION_SIZE = 8
-const MAX_SR_QUESTIONS = 4 // max from spaced repetition (due topics)
 
 function shuffle<T>(arr: T[]): T[] {
   const a = [...arr]
@@ -19,57 +21,70 @@ function pickRandom<T>(arr: T[]): T | null {
 }
 
 function difficultyScore(q: Question): number {
-  const typeScore: Record<string, number> = { concept: 0, matching: 1, duel: 2, ordering: 3, mcq: 2 }
+  const typeScore: Record<string, number> = { concept: 0, matching: 1, duel: 2, ordering: 3, mcq: 2, wireup: 4, failure: 4 }
   const levelScore: Record<LevelTag, number> = { universal: 0, mid: 1, senior: 2, staff: 3 }
   return (typeScore[q.question_type] ?? 0) + levelScore[q.level_tag]
-}
-
-// Map user's interview_target_level to allowed question level_tags
-const ALLOWED_LEVELS: Record<string, LevelTag[]> = {
-  junior: ['universal'],
-  mid:    ['universal', 'mid'],
-  senior: ['universal', 'mid', 'senior'],
-  staff:  ['universal', 'mid', 'senior', 'staff'],
 }
 
 // Peak-End rule: easy start → challenging middle → easy end
 function arrangeForSession(questions: Question[]): Question[] {
   if (questions.length <= 2) return questions
-
   const sorted = [...questions].sort((a, b) => difficultyScore(a) - difficultyScore(b))
   const first = sorted.shift()!  // easiest (warm-up)
   const last = sorted.shift()!   // second easiest (easy closer)
   return [first, ...shuffle(sorted), last]
 }
 
+function domainSlugFromRow(row: { domains: unknown }): string | undefined {
+  const d = row.domains as { slug: string } | { slug: string }[] | null
+  if (Array.isArray(d)) return d[0]?.slug
+  return d?.slug
+}
+
+/**
+ * Plan-driven session selection. Topics are scored by the user's active training
+ * plan (focus domains, weak-area emphasis, mastered skipping, SR due-ness) and
+ * weighted-sampled; one question is drawn per chosen topic, then arranged by the
+ * Peak-End rule. With no plan, behaves as a balanced mix with a mild weak-area tilt.
+ */
 export async function selectSessionQuestions(
   userId: string,
   supabase: SupabaseClient
 ): Promise<Question[]> {
   const today = new Date().toISOString().split('T')[0]
+  const plan = await getActivePlan(userId, supabase)
 
-  // Get topic IDs due for spaced repetition review
-  const { data: dueProgress } = await supabase
+  // Per-topic mastery + due-ness
+  const { data: progressRows } = await supabase
     .from('user_topic_progress')
-    .select('topic_id')
+    .select('topic_id, mastery_score, next_review_date')
     .eq('user_id', userId)
-    .lte('next_review_date', today)
 
-  const dueTopicIds = new Set<string>(
-    dueProgress?.map((p: { topic_id: string }) => p.topic_id) ?? []
-  )
+  const masteryByTopic = new Map<string, number>()
+  const dueTopicIds = new Set<string>()
+  for (const p of progressRows ?? []) {
+    masteryByTopic.set(p.topic_id, p.mastery_score ?? 0)
+    if (p.next_review_date && p.next_review_date <= today) dueTopicIds.add(p.topic_id)
+  }
 
-  // Get user's target level to filter question difficulty
+  // topic_id → domain slug (for focus-domain weighting)
+  const { data: topicRows } = await supabase
+    .from('topics')
+    .select('id, domains!domain_id(slug)')
+  const domainByTopic = new Map<string, string>()
+  for (const row of topicRows ?? []) {
+    const slug = domainSlugFromRow(row as { domains: unknown })
+    if (slug) domainByTopic.set((row as { id: string }).id, slug)
+  }
+
+  // Allowed difficulty: plan target_level overrides the onboarding target.
   const { data: userData } = await supabase
     .from('users')
     .select('interview_target_level')
     .eq('id', userId)
     .single()
+  const allowedLevels = allowedLevelsFor(plan, userData?.interview_target_level)
 
-  const allowedLevels = ALLOWED_LEVELS[userData?.interview_target_level ?? '']
-    ?? ['universal', 'mid', 'senior'] // default for non-interview-prep users
-
-  // Get all active questions filtered by allowed level tags
   const { data: rawQuestions, error } = await supabase
     .from('questions')
     .select('*')
@@ -77,56 +92,53 @@ export async function selectSessionQuestions(
     .in('level_tag', allowedLevels)
 
   if (error || !rawQuestions || rawQuestions.length === 0) return []
-
   const allQuestions = rawQuestions as Question[]
 
-  // Group by topic
+  // Group questions by topic
   const byTopic = new Map<string, Question[]>()
   for (const q of allQuestions) {
     if (!byTopic.has(q.topic_id)) byTopic.set(q.topic_id, [])
     byTopic.get(q.topic_id)!.push(q)
   }
 
-  const allTopicIds = [...byTopic.keys()]
-  const dueTopics = shuffle(allTopicIds.filter(id => dueTopicIds.has(id)))
-  const newTopics = shuffle(allTopicIds.filter(id => !dueTopicIds.has(id)))
+  // Score every topic that has questions, then weighted-sample distinct topics.
+  const weighted = [...byTopic.keys()].map(topicId => {
+    const meta: TopicMeta = {
+      topicId,
+      domainSlug: domainByTopic.get(topicId) ?? '',
+      mastery: masteryByTopic.get(topicId) ?? 0,
+      due: dueTopicIds.has(topicId),
+    }
+    return { item: topicId, weight: scoreTopic(meta, plan) }
+  })
 
+  const chosenTopics = weightedSample(weighted, SESSION_SIZE)
+
+  // If skip_mastered zeroed out too many topics, backfill with any remaining.
+  if (chosenTopics.length < SESSION_SIZE) {
+    const chosen = new Set(chosenTopics)
+    for (const t of shuffle([...byTopic.keys()].filter(t => !chosen.has(t)))) {
+      if (chosenTopics.length >= SESSION_SIZE) break
+      chosenTopics.push(t)
+    }
+  }
+
+  // One question per chosen topic
   const selected: Question[] = []
   const usedTopics = new Set<string>()
-
-  function pickFromTopic(topicId: string) {
-    if (usedTopics.has(topicId)) return
-    const pool = byTopic.get(topicId) ?? []
-    const picked = pickRandom(pool)
+  for (const topicId of chosenTopics) {
+    if (usedTopics.has(topicId)) continue
+    const picked = pickRandom(byTopic.get(topicId) ?? [])
     if (picked) {
       selected.push(picked)
       usedTopics.add(topicId)
     }
   }
 
-  // 1. SR review: due topics (up to ~40% = 3-4 questions)
-  for (const topicId of dueTopics) {
-    if (selected.length >= MAX_SR_QUESTIONS) break
-    pickFromTopic(topicId)
-  }
-
-  // 2. New / unseen topics
-  for (const topicId of newTopics) {
-    if (selected.length >= SESSION_SIZE) break
-    pickFromTopic(topicId)
-  }
-
-  // 3. If still under 8, allow re-use of due topics
-  for (const topicId of dueTopics) {
-    if (selected.length >= SESSION_SIZE) break
-    if (!usedTopics.has(topicId)) pickFromTopic(topicId)
-  }
-
-  // 4. Last resort: pick any question to fill
+  // Fewer topics than SESSION_SIZE → fill from remaining questions
   if (selected.length < SESSION_SIZE) {
     const usedIds = new Set(selected.map(q => q.id))
-    const remaining = shuffle(allQuestions.filter(q => !usedIds.has(q.id)))
-    for (const q of remaining) {
+    for (const q of shuffle(allQuestions.filter(q => !usedIds.has(q.id)))) {
       if (selected.length >= SESSION_SIZE) break
       selected.push(q)
     }

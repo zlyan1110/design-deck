@@ -21,9 +21,23 @@ export function calcQuestionXP(
       return isCorrect ? 75 : 40
     case 'mcq':
       return isCorrect ? 50 : 10
+    case 'wireup':
+      return isCorrect ? 75 : 15
+    case 'failure':
+      return isCorrect ? 75 : 15
     default:
       return 10
   }
+}
+
+/**
+ * Bonus XP for a within-session correct-answer combo. `combo` is the number of
+ * consecutive correct answers INCLUDING the current one. Kicks in at 3 in a row
+ * and ramps: 3→+5, 4→+10, 5→+15, 6→+20, 7+→+25 (capped).
+ */
+export function calcComboBonus(combo: number): number {
+  if (combo < 3) return 0
+  return Math.min((combo - 2) * 5, 25)
 }
 
 const XP_THRESHOLDS = [0, 500, 2000, 5000, 12000, 25000, 50000]

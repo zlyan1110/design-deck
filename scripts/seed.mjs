@@ -116,8 +116,35 @@ async function seed() {
         is_active: true,
       }));
 
-      // Delete existing questions for this topic before re-inserting (idempotent)
-      await supabase.from("questions").delete().eq("topic_id", topicId);
+      // Replace existing questions for this topic (idempotent + FK-safe).
+      // Questions referenced by session_answers (a NOT-NULL, no-cascade FK)
+      // cannot be deleted, so we DEACTIVATE those (preserving session history)
+      // and DELETE the rest before inserting the fresh, corrected set.
+      const { data: existingQs } = await supabase
+        .from("questions")
+        .select("id")
+        .eq("topic_id", topicId);
+      const existingIds = (existingQs || []).map((q) => q.id);
+
+      if (existingIds.length > 0) {
+        const { data: refRows } = await supabase
+          .from("session_answers")
+          .select("question_id")
+          .in("question_id", existingIds);
+        const referenced = new Set((refRows || []).map((r) => r.question_id));
+        const toDeactivate = existingIds.filter((id) => referenced.has(id));
+        const toDelete = existingIds.filter((id) => !referenced.has(id));
+
+        if (toDeactivate.length > 0) {
+          await supabase
+            .from("questions")
+            .update({ is_active: false })
+            .in("id", toDeactivate);
+        }
+        if (toDelete.length > 0) {
+          await supabase.from("questions").delete().in("id", toDelete);
+        }
+      }
 
       const { error: qErr } = await supabase
         .from("questions")

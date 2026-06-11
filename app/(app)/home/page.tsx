@@ -3,6 +3,9 @@ import Link from 'next/link'
 import { createClient } from '@/lib/supabase/server'
 import AppHeader from '@/components/ui/AppHeader'
 import BottomNav from '@/components/ui/BottomNav'
+import DailyGoal from '@/components/home/DailyGoal'
+import PlanToday from '@/components/home/PlanToday'
+import { getPlanRationale } from '@/lib/session-engine/plan'
 
 const LEVEL_NAMES = ['Starter', 'Learner', 'Builder', 'Architect', 'Specialist', 'Expert', 'Master']
 const XP_THRESHOLDS = [0, 500, 2000, 5000, 12000, 25000, 50000]
@@ -15,7 +18,7 @@ export default async function HomePage() {
   const [{ data: userData }, { data: recentSessions }] = await Promise.all([
     supabase
       .from('users')
-      .select('display_name, total_xp, current_streak, longest_streak, current_level, onboarding_completed')
+      .select('display_name, total_xp, current_streak, longest_streak, current_level, onboarding_completed, daily_target')
       .eq('id', user.id)
       .single(),
     supabase
@@ -28,6 +31,8 @@ export default async function HomePage() {
   ])
 
   if (!userData?.onboarding_completed) redirect('/onboarding')
+
+  const rationale = await getPlanRationale(user.id, supabase)
 
   const name = userData?.display_name ?? user.email?.split('@')[0] ?? 'there'
   const xp = userData?.total_xp ?? 0
@@ -92,6 +97,16 @@ export default async function HomePage() {
                 </p>
               )}
             </div>
+
+            {/* Today's training plan */}
+            <PlanToday rationale={rationale} />
+
+            {/* Daily goal ring */}
+            <DailyGoal
+              dailyTarget={userData?.daily_target ?? 'casual'}
+              completedAt={(recentSessions ?? []).map(s => s.completed_at).filter(Boolean) as string[]}
+              streak={streak}
+            />
 
             {/* Start session CTA */}
             <Link

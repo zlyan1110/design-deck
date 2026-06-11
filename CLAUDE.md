@@ -1,6 +1,6 @@
 # DesignDeck
 
-A Duolingo-style gamified app for system design interview prep. Users do daily 8-question sessions with 4 interaction types (concept cards, binary duels, ordering, matching). No typing required in daily mode.
+A Duolingo-style gamified app for system design interview prep. Users do daily 8-question sessions with no-typing interaction types: concept cards, binary duels, ordering, matching, MCQ, plus diagramming types (wire-up = tap-to-connect architecture, failure-injection = tap the blast radius). No typing required in daily mode.
 
 ## Tech Stack
 

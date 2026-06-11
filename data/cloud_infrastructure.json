@@ -612,13 +612,13 @@
                 "text": "Feature flag: disable the buggy feature flag to stop the bad code path — takes < 30 seconds."
               }
             ],
-            "correctId": "d",
-            "explanation": "Feature flags provide the fastest recovery (< 30 seconds) when the bug is behind a flag — no build, no deploy, no downtime. This is the ideal first response. However, if the bug is not behind a feature flag, the next best option is rolling back the container image (option B): the previous image is already built and stored in the registry, so Kubernetes can roll back with `kubectl rollout undo` in under 1 minute — well within the 5-minute SLA. Options A and C involve re-running CI, which takes 8-15 minutes. In a real incident, the correct sequence is: feature flag disable → if not applicable, container rollback. The question's best answer is D if feature flags are in use; in practice, option B is the most common fallback."
+            "correctId": "b",
+            "explanation": "Rolling back to the previous container image is the reliable sub-5-minute recovery. The previous image is already built and stored in the registry, so `kubectl rollout undo` repoints the deployment to the last-good ReplicaSet in under a minute — comfortably inside the 5-minute SLA, with no rebuild. Options A and C re-run the CI pipeline (8-15 minutes), which blows the SLA. Disabling a feature flag (option D) would be even faster, but the scenario never establishes that the bug is behind a flag, so it isn't a guaranteed recovery path here — the container rollback works regardless of how the bug was introduced."
           },
           "hints": [
             "You need recovery in < 5 minutes. A full CI pipeline rebuild takes 8 minutes — that's already over budget. Which options avoid a rebuild entirely?",
             "Container registries store all previously deployed image tags. 'Rolling back' in Kubernetes means pointing the deployment to the previous tag — no build needed.",
-            "Feature flag: flip a config value to disable the bad code path — < 30 seconds, no deploy. If no flag exists, container image rollback is next: < 1 minute."
+            "Container image rollback is the reliable choice: the previous image is already in the registry, so `kubectl rollout undo` restores it in < 1 minute with no rebuild. A feature-flag disable would be faster still, but only if the bug actually sits behind a flag — which this scenario never states."
           ]
         }
       ]
@@ -690,7 +690,7 @@
               "desc": "Page when burning the monthly budget too quickly"
             },
             "correct": "B",
-            "explanation": "Alerting on > 0.05% error rate fires on any minor spike — a 1-minute spike to 0.1% consumes only ~2 minutes of your 43-minute monthly budget. Paging on-call for a 2-minute budget impact creates alert fatigue. Error budget burn rate alerting triggers when you're consuming your monthly budget at an unsustainable pace (5x normal rate = depleting 43 minutes in ~4 days). This pages on genuine SLO risk, not momentary fluctuations. Google's SRE Book formalized this as the standard for production alerting."
+            "explanation": "Alerting on > 0.05% error rate fires on any minor spike — a 1-minute spike to 0.1% consumes only ~2 minutes of your 43-minute monthly budget. Paging on-call for a 2-minute budget impact creates alert fatigue. Error budget burn rate alerting triggers when you're consuming your monthly budget at an unsustainable pace (5x normal rate = depleting the 30-day budget in 6 days). This pages on genuine SLO risk, not momentary fluctuations. Google's SRE Book formalized this as the standard for production alerting."
           },
           "hints": [
             "A 1-minute spike to 0.1% error rate uses what fraction of a 43-minute monthly budget?",
@@ -808,7 +808,7 @@
               },
               {
                 "id": "b",
-                "text": "Switch to a multi-condition alert: page only when p99 > 2s AND error rate > 1% AND duration > 5 minutes."
+                "text": "Switch to a multi-condition alert: page only when p99 > 2s AND sustained > 5 minutes."
               },
               {
                 "id": "c",
@@ -820,12 +820,12 @@
               }
             ],
             "correctId": "b",
-            "explanation": "Multi-condition alerting eliminates the false positive: the nightly latency spikes are transient (< 3 minutes) and don't correlate with errors — they're likely a batch job or cron. By requiring BOTH sustained high latency (> 5 minutes) AND elevated error rate, the alert fires only for incidents that actually affect users. Raising the threshold (option A) might miss real incidents where latency is 8s but stays below 10s. Anomaly detection (option C) is powerful but requires historical data to establish baselines, may still trigger on the recurring pattern, and is harder to explain to stakeholders. Disabling night alerts (option D) allows real incidents to go undetected for hours."
+            "explanation": "Adding a duration gate eliminates the false positive: the nightly latency spikes are transient (< 3 minutes), so requiring p99 > 2s to be sustained for more than 5 minutes filters them out automatically. The same gate still catches a genuine latency-only incident — one that stays elevated past 5 minutes — without depending on any correlated error signal, which matters here because the real spikes show no error anomalies at all. Raising the threshold (option A) might miss real incidents where latency is 8s but stays below 10s. Anomaly detection (option C) is powerful but requires historical data to establish baselines, may still trigger on the recurring pattern, and is harder to explain to stakeholders. Disabling night alerts (option D) allows real incidents to go undetected for hours."
           },
           "hints": [
             "The spikes are transient (3 min) and don't cause errors. A single-metric alert fires on every spike. What if you required multiple conditions to be true simultaneously?",
-            "Real user-impacting incidents typically show correlated signals: high latency + errors + duration. A transient latency blip with no errors is probably not a real incident.",
-            "Multi-condition: page only when p99 > 2s AND error_rate > 1% AND sustained > 5 min. The nightly spikes fail all three conditions simultaneously."
+            "The nightly spikes last under 3 minutes; a real latency incident stays elevated much longer. Gating the alert on how long the latency stays high separates the two without needing any other signal.",
+            "Multi-condition: page only when p99 > 2s AND it stays sustained > 5 min. The nightly spikes clear in under 3 minutes, so they never satisfy the duration condition."
           ]
         }
       ]

@@ -3,37 +3,10 @@
 import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useRouter } from 'next/navigation'
-
-type GoalType = 'interview_prep' | 'skill_up' | 'exploring'
-type InterviewTargetLevel = 'junior' | 'mid' | 'senior' | 'staff'
-type SelfAssessedLevel = 'beginner' | 'basics' | 'interview_ready' | 'experienced'
-type TargetType = 'casual' | 'regular' | 'intense'
-
-const GOALS: { value: GoalType; emoji: string; label: string; desc: string }[] = [
-  { value: 'interview_prep', emoji: '🎯', label: 'Interview Prep',  desc: 'Ace my next system design interview' },
-  { value: 'skill_up',       emoji: '📈', label: 'Skill Up',        desc: 'Deepen my system design knowledge' },
-  { value: 'exploring',      emoji: '🧭', label: 'Exploring',       desc: 'Discover concepts at my own pace' },
-]
-
-const INTERVIEW_LEVELS: { value: InterviewTargetLevel; emoji: string; label: string; desc: string }[] = [
-  { value: 'junior',  emoji: '🌱', label: 'Junior / L3',   desc: 'SDE I · 0–2 years' },
-  { value: 'mid',     emoji: '💼', label: 'Mid / L4',      desc: 'SDE II · 2–5 years' },
-  { value: 'senior',  emoji: '🔧', label: 'Senior / L5',   desc: 'Senior SDE · 5+ years' },
-  { value: 'staff',   emoji: '🏆', label: 'Staff / L6+',   desc: 'Staff or Principal engineer' },
-]
-
-const SELF_LEVELS: { value: SelfAssessedLevel; emoji: string; label: string; desc: string }[] = [
-  { value: 'beginner',        emoji: '🌱', label: 'Beginner',         desc: 'Just getting started' },
-  { value: 'basics',          emoji: '📚', label: 'Knows the Basics',  desc: 'Familiar with common patterns' },
-  { value: 'interview_ready', emoji: '💪', label: 'Interview Ready',   desc: 'Can design most common systems' },
-  { value: 'experienced',     emoji: '🏆', label: 'Experienced',       desc: 'Delivered production systems at scale' },
-]
-
-const TARGETS: { value: TargetType; emoji: string; label: string; desc: string }[] = [
-  { value: 'casual',  emoji: '☕', label: 'Casual',  desc: '1 session/day · ~5 min' },
-  { value: 'regular', emoji: '🎯', label: 'Regular', desc: '2 sessions/day · ~10 min' },
-  { value: 'intense', emoji: '🔥', label: 'Intense', desc: '3 sessions/day · ~15 min' },
-]
+import {
+  GOALS, INTERVIEW_LEVELS, SELF_LEVELS, TARGETS,
+  type GoalType, type InterviewTargetLevel, type SelfAssessedLevel, type DailyTarget,
+} from '@/lib/constants'
 
 function OptionCard({
   emoji, label, desc, onClick, disabled,
@@ -75,7 +48,7 @@ export default function OnboardingClient() {
 
   const isInterviewPrep = goal === 'interview_prep'
 
-  async function handleComplete(selectedTarget: TargetType) {
+  async function handleComplete(selectedTarget: DailyTarget) {
     setSaving(true)
     await fetch('/api/onboarding', {
       method: 'POST',
@@ -116,7 +89,7 @@ export default function OnboardingClient() {
             <motion.div key="goal" {...slideIn} className="space-y-4">
               <div>
                 <p className="text-xs font-extrabold text-[#AFAFAF] uppercase tracking-widest mb-1">Step 1 of 3</p>
-                <h2 className="text-2xl font-black text-[#3C3C3C]">What's your goal?</h2>
+                <h2 className="text-2xl font-black text-[#3C3C3C]">What&apos;s your goal?</h2>
               </div>
               <div className="space-y-3">
                 {GOALS.map(g => (

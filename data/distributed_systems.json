@@ -141,7 +141,7 @@
       "difficulty_level": "mid",
       "knowledge_brief": {
         "definition": "A distributed hashing technique that minimizes data redistribution when nodes are added or removed by mapping both nodes and keys to the same circular hash ring.",
-        "core_concept": "In traditional modulo hashing, adding or removing a node requires remapping nearly all keys. Consistent hashing uses a virtual ring (0 to 2^32-1), placing both nodes and keys via hash functions. Each key maps to the nearest clockwise node. Adding a node only shifts ~K/N keys (K=total keys, N=node count), enabling smooth scaling. Virtual nodes (vnodes) improve load distribution by assigning multiple ring positions per physical node.",
+        "core_concept": "In traditional modulo hashing, adding or removing a node requires remapping nearly all keys. Consistent hashing uses a virtual ring (a fixed circular hash space, e.g. 32-bit or 64-bit depending on the hash function), placing both nodes and keys via hash functions. Each key maps to the nearest clockwise node. Adding a node only shifts ~K/N keys (K=total keys, N=node count), enabling smooth scaling. Virtual nodes (vnodes) improve load distribution by assigning multiple ring positions per physical node.",
         "common_tradeoffs": [
           "Single token per node (simpler) vs Virtual nodes/vnodes (better load distribution, more complex)",
           "Consistent hashing (minimal remapping on topology change) vs Range-based sharding (easier range queries, full remapping on topology change)",
@@ -185,7 +185,7 @@
             "optionA": {"name": "Single Token per Node", "icon": "🎯", "desc": "One ring position per physical node"},
             "optionB": {"name": "Virtual Nodes (vnodes)", "icon": "🔀", "desc": "150 ring positions per physical node"},
             "correct": "B",
-            "explanation": "Single-token consistent hashing suffers from uneven load because hash functions don't guarantee uniform spacing of 10 nodes on a 2^32 ring. Virtual nodes assign each physical node 150 positions on the ring, effectively averaging out the uneven spacing. With 1,500 total tokens (150×10 nodes), statistical variance in load distribution drops from ±30% to under ±5%. Cassandra uses 256 vnodes per node by default for exactly this reason."
+            "explanation": "Single-token consistent hashing suffers from uneven load because hash functions don't guarantee uniform spacing of 10 nodes on a 2^32 ring. Virtual nodes assign each physical node 150 positions on the ring, effectively averaging out the uneven spacing. With 1,500 total tokens (150×10 nodes), statistical variance in load distribution drops from ±30% to under ±5%. Cassandra assigns each node many virtual nodes (256 historically; 16 by default since 4.0) for exactly this reason."
           },
           "hints": [
             "With only 10 nodes, hash function randomness can create unequal ring segments — some nodes own large chunks, others tiny slices",
@@ -255,12 +255,12 @@
           "content": {
             "scenario": "Match each consistent hashing term to its definition:",
             "pairs": [
-              {"left": "Virtual Ring", "right": "Hash space 0 to 2^32 mapped as a circle", "id": "vr"},
+              {"left": "Virtual Ring", "right": "A fixed circular hash space where nodes and keys are placed", "id": "vr"},
               {"left": "Token", "right": "A single assigned position on the hash ring", "id": "tk"},
               {"left": "Vnode", "right": "Multiple ring positions assigned to one physical server", "id": "vn"},
               {"left": "Replication Factor", "right": "Number of clockwise nodes that each key is written to", "id": "rf"}
             ],
-            "explanation": "These four concepts build on each other: the virtual ring is the address space, tokens are node positions within it, vnodes give each physical server multiple tokens for load balance, and replication factor determines how many sequential clockwise nodes each key is written to for fault tolerance. Cassandra uses all four: a 2^64 ring, 256 vnodes per node, and configurable replication factor (typically 3)."
+            "explanation": "These four concepts build on each other: the virtual ring is the address space, tokens are node positions within it, vnodes give each physical server multiple tokens for load balance, and replication factor determines how many sequential clockwise nodes each key is written to for fault tolerance. Cassandra's default Murmur3Partitioner uses a 64-bit token range (-2^63 to 2^63-1), configurable virtual nodes (256 historically; 16 by default since Cassandra 4.0), and a replication factor (typically 3)."
           },
           "hints": [
             "Start with 'Token' — it's the most basic concept (a node's spot on the ring)",

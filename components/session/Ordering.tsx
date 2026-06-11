@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Reorder, useDragControls } from 'framer-motion'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Question, OrderingContent, OrderingItem } from '@/lib/types'
+import { haptic } from '@/lib/haptics'
 
 interface Props {
   question: Question
@@ -193,7 +194,7 @@ export default function Ordering({ question, onDone }: Props) {
       {!checked && (
         <motion.button
           whileTap={{ scale: 0.97 }}
-          onClick={() => setChecked(true)}
+          onClick={() => { haptic(isAllCorrect ? 'correct' : 'wrong'); setChecked(true) }}
           className="w-full text-white font-extrabold py-4 rounded-2xl"
           style={{
             background: 'linear-gradient(135deg, #FF6B35, #FF8C5A)',

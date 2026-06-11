@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Question, MCQContent } from '@/lib/types'
+import { haptic } from '@/lib/haptics'
 
 interface Props {
   question: Question
@@ -16,6 +17,7 @@ export default function MCQ({ question, onDone }: Props) {
 
   function handlePick(id: string) {
     if (selected) return
+    haptic(id === content.correctId ? 'correct' : 'wrong')
     setSelected(id)
   }
 
